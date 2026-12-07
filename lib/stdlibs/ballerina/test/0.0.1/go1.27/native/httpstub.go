@@ -58,10 +58,6 @@ const (
 // its request.
 const methodForward = "forward"
 
-// rulePayload is the field of test:HttpRule and test:ClientCall that holds a
-// request's payload.
-const rulePayload = "payload"
-
 // defaultStatus is the status of a rule that names none.
 const defaultStatus int64 = 200
 
@@ -418,7 +414,7 @@ func (v *httpCall) record(ctx *extern.Context) *values.Map {
 		entries = append(entries, values.MapEntry{Key: testplan.RuleHeaders, Value: v.headers})
 	}
 	if v.hasPayload {
-		entries = append(entries, values.MapEntry{Key: rulePayload, Value: toAnydata(ctx, v.payload)})
+		entries = append(entries, values.MapEntry{Key: testplan.RulePayload, Value: toAnydata(ctx, v.payload)})
 	}
 	return newViewMap(entries)
 }
@@ -453,8 +449,8 @@ func (v *httpCall) compareRule(c *comparison, rule *values.Map) {
 	if want, ok := rule.Get(testplan.RuleHeaders); ok {
 		c.compare(v.headers, want, rootPath+"."+testplan.RuleHeaders)
 	}
-	if want, ok := rule.Get(rulePayload); ok {
-		c.compare(v.payload, want, rootPath+"."+rulePayload)
+	if want, ok := rule.Get(testplan.RulePayload); ok {
+		c.compare(v.payload, want, rootPath+"."+testplan.RulePayload)
 	}
 }
 

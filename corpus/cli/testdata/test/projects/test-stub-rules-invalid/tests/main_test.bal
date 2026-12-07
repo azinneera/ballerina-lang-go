@@ -53,6 +53,15 @@ function queryInPath() returns error? {
 }
 
 @test:Config
+function ruleNeverUsed() returns error? {
+    test:httpStub(rates,
+        {get: "/rates/{currency}", body: {rate: 1.0}},
+        {get: "/rates/EUR", body: {rate: 0.92}}
+    );
+    test:assertEquals(check rateOf("eur"), 0.92d);
+}
+
+@test:Config
 function failureWithStatus() {
     test:httpStub(rates, {get: "/rates/{currency}", failure: "connection refused", status: 503});
     test:assertError(rateOf("eur"), message = "connection refused");

@@ -388,10 +388,9 @@ func runTestsForProject(cmd *cobra.Command, opts *testCmdOptions, stderr io.Writ
 	modules := pkg.Modules()
 	anyHasTests := false
 	for _, module := range modules {
-		if discoverTests(stderr, compilation, module).HasAny() {
-			anyHasTests = true
-			break
-		}
+		plan := discoverTests(stderr, compilation, module)
+		printPlanWarnings(fsys, stderr, plan.Warnings, !isTerminal())
+		anyHasTests = anyHasTests || plan.HasAny()
 	}
 	if anyHasTests {
 		_, _ = fmt.Fprint(cmd.OutOrStdout(), "\nRunning Tests\n")
@@ -644,8 +643,8 @@ func runTestsForModule(cmd *cobra.Command, opts *testCmdOptions, stderr io.Write
 }
 
 // filterPlan returns a copy of plan containing only the tests named in
-// included; hooks are carried over unchanged since they're global and never
-// subject to --tests/--groups filtering.
+// included; hooks and warnings are carried over unchanged since they're
+// global and never subject to --tests/--groups filtering.
 func filterPlan(plan *testplan.TestPlan, included map[string]bool) *testplan.TestPlan {
 	filtered := &testplan.TestPlan{
 		BeforeSuite:  plan.BeforeSuite,
@@ -654,6 +653,7 @@ func filterPlan(plan *testplan.TestPlan, included map[string]bool) *testplan.Tes
 		AfterEach:    plan.AfterEach,
 		BeforeGroups: plan.BeforeGroups,
 		AfterGroups:  plan.AfterGroups,
+		Warnings:     plan.Warnings,
 	}
 	for _, t := range plan.Tests {
 		if included[t.Name] {

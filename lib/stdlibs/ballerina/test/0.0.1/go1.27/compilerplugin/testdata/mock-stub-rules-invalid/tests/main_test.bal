@@ -37,10 +37,8 @@ function namesTwoCalls() {
 
 @test:Config
 function givesResultsTwice() {
-    test:stub(store,
-        {call: "close", result: (), results: [()]},
-        {call: "close", results: []}
-    );
+    test:stub(store, {call: "close", result: (), results: [()]});
+    test:stub(store, {call: "close", results: []});
 }
 
 @test:Config
@@ -67,9 +65,9 @@ function returnsValuesThatDoNotFit() {
     test:stub(store,
         {call: "lookup", result: "cheap"},
         {call: "close", result: error("closed")},
-        {call: "lookup", results: [1.5, true]},
         {post: "/orders", result: "created"}
     );
+    test:stub(store, {call: "lookup", results: [1.5, true]});
     test:stub(directory, {call: "compare", result: "yes"});
 }
 
@@ -120,5 +118,23 @@ function writesBadHTTPRules() {
         {get: "/k/{id"},
         {get: "/l", body: "early", replies: [{status: 200}]},
         {get: "/m", responseHeaders: {"x-c": "1"}, replies: [{status: 200}]}
+    );
+}
+
+@test:Config
+function writesRulesNeverUsed() {
+    test:stub(store,
+        {call: "lookup", result: 1.5},
+        {call: "lookup", args: ["a", 2], result: 2.5},
+        {get: "/orders/{id}", query: {verbose: true}},
+        {get: "orders/o-1", query: {verbose: true}},
+        {result: 1d},
+        {call: "close"}
+    );
+    test:httpStub(api,
+        {get: "/n/{id}", headers: {"x-a": "1"}},
+        {get: "/n/7", headers: {"x-a": "1", "x-b": "2"}, status: 201},
+        {post: "/n", payload: "p"},
+        {post: "/n", payload: "p", query: {q: "1"}}
     );
 }

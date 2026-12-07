@@ -29,7 +29,10 @@ const (
 	RuleResults = "results"
 	// RuleHeaders is the request headers of a test:HttpRule and the
 	// response headers of a test:HttpReply.
-	RuleHeaders         = "headers"
+	RuleHeaders = "headers"
+	// RulePayload is the request payload of a test:HttpRule and of a
+	// test:ClientCall.
+	RulePayload         = "payload"
 	RuleStatus          = "status"
 	RuleBody            = "body"
 	RuleResponseHeaders = "responseHeaders"

@@ -51,6 +51,26 @@ function stubsHTTP() {
 }
 
 @test:Config
+function ordersSpecificRulesFirst() {
+    test:stub(store,
+        {call: "lookup", args: ["a"], result: 1.5},
+        {call: "lookup", args: [test:anyString], result: 2.5},
+        {call: "lookup", result: 3.5},
+        {get: "orders/o-1", result: {}},
+        {get: "/orders/{id}", path: {id: "o-2"}, result: {}},
+        {get: "/orders/{id}", query: {verbose: true}, result: {}},
+        {get: "/orders/{id}/items", result: []}
+    );
+    test:httpStub(api,
+        {get: "/a/{id}", headers: {"x-a": "1"}, status: 200},
+        {get: "/a/{id}", status: 201},
+        {post: "/a/{id}", status: 202},
+        {get: "/b", payload: {n: 1}},
+        {get: "/b", status: 204}
+    );
+}
+
+@test:Config
 function leavesRuleVariablesToRunTime() {
     test:StubRule rule = {call: "lokup"};
     test:stub(store, rule);

@@ -70,6 +70,7 @@ type mockScanner struct {
 	module      testplan.ModuleKey
 	alias       string
 	moduleVars  map[model.SymbolRef]*ast.BLangVariable
+	plan        *testplan.TestPlan
 	mock        *testplan.MockPlan
 	// stubbedVariableClasses are the class keys of the stubbed variables.
 	stubbedVariableClasses []string
@@ -93,7 +94,9 @@ type mockScanner struct {
 	callsTargets []ast.BLangExpression
 }
 
-// scanMocks fills plan.Mock from the test functions of pkg and inserts the
+// scanMocks fills plan.Mock from the test functions of pkg, adds a warning
+// to plan for each read of a field of a stubbed client variable by the
+// package's own code, and inserts the
 // replacement check into each function a test replaces. exported is the
 // symbol space of ballerina/test.
 func scanMocks(compilerCtx *context.CompilerContext, exported model.ExportedSymbolSpace, pkg *ast.BLangPackage,
@@ -105,6 +108,7 @@ func scanMocks(compilerCtx *context.CompilerContext, exported model.ExportedSymb
 		module:         moduleKey(pkg),
 		alias:          alias,
 		moduleVars:     make(map[model.SymbolRef]*ast.BLangVariable, len(pkg.GlobalVars)),
+		plan:           plan,
 		mock:           &plan.Mock,
 		stubbedClasses: make(map[string]model.SymbolRef),
 
@@ -132,6 +136,7 @@ func scanMocks(compilerCtx *context.CompilerContext, exported model.ExportedSymb
 	for _, target := range s.callsTargets {
 		s.checkCallsTarget(target)
 	}
+	s.warnStubbedFieldReads()
 	for _, key := range s.stubbedClassOrder {
 		described, err := s.clientMethods(key, s.stubbedClasses[key])
 		if err != nil {

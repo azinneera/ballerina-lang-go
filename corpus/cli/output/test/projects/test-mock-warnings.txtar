@@ -1,0 +1,22 @@
+-- stdout --
+
+Running Tests
+
+	mockwarnings
+		[pass] bookingReferenceInUpperCase
+		[pass] soldOutFlightFails
+
+
+		2 passing
+		0 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+warning: 'airline.url' reads a field of a client that tests stub; it reads nil until the real client is created
+  --> main.bal:39:12
+   |
+39 |     return airline.url + "/bookings";
+   |            ^^^^^^^^^^^
+-- exitcode --
+0

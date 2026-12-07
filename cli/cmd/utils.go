@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/ballerina-nutcracker/ballerina/projects"
+	"github.com/ballerina-nutcracker/ballerina/testplan"
 	"github.com/ballerina-nutcracker/ballerina/tools/diagnostics"
 
 	"github.com/spf13/cobra"
@@ -178,14 +179,31 @@ func printDiagnostic(fsys fs.FS, w io.Writer, d diagnostics.Diagnostic, noColors
 
 func printDiagnosticHeader(w io.Writer, s outputStyle, d diagnostics.Diagnostic) {
 	info := d.DiagnosticInfo()
+	printHeader(w, s, info.Severity(), info.Code(), d.Message())
+}
+
+func printHeader(w io.Writer, s outputStyle, severity diagnostics.DiagnosticSeverity, code, message string) {
 	codeStr := ""
-	if c := info.Code(); c != "" {
-		codeStr = fmt.Sprintf("[%s]", c)
+	if code != "" {
+		codeStr = fmt.Sprintf("[%s]", code)
 	}
 	_, _ = fmt.Fprintf(w, "%s%s%s%s%s: %s%s%s\n",
-		s.bold, s.severityColor(info.Severity()), strings.ToLower(info.Severity().String()), codeStr, s.reset,
-		s.bold, d.Message(), s.reset,
+		s.bold, s.severityColor(severity), strings.ToLower(severity.String()), codeStr, s.reset,
+		s.bold, message, s.reset,
 	)
+}
+
+// printPlanWarnings prints the warnings of a test plan as compiler warnings
+// are printed: a header, the location and the source snippet.
+func printPlanWarnings(fsys fs.FS, w io.Writer, warnings []testplan.Warning, noColors bool) {
+	s := outputStyleFor(noColors)
+	for _, warning := range warnings {
+		printHeader(w, s, diagnostics.Warning, "", warning.Message)
+		loc := buildDiagnosticLocation(warning.Pos.File, warning.Pos.Line, warning.Pos.Column, warning.EndLine, warning.EndColumn)
+		printDiagnosticLocation(w, s, loc)
+		printSourceSnippet(w, s, loc, fsys, s.severityColor(diagnostics.Warning))
+		_, _ = fmt.Fprintln(w)
+	}
 }
 
 func printDiagnosticLocation(w io.Writer, s outputStyle, loc diagnosticLocation) {

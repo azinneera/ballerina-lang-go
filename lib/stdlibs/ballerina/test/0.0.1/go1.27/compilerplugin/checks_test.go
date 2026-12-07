@@ -33,7 +33,11 @@ import (
 // that the plan holds the targets of those rules.
 func TestCheckRules_Valid(t *testing.T) {
 	t.Parallel()
-	mock := loadStubRules(t).Mock
+	plan := loadStubRules(t)
+	if len(plan.Warnings) != 0 {
+		t.Errorf("unexpected warnings: %+v", plan.Warnings)
+	}
+	mock := plan.Mock
 	if got, want := mock.Classes, []string{"ballerina/ldap:Client"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Classes = %v, want %v", got, want)
 	}
@@ -176,6 +180,15 @@ func TestCheckRules_Invalid(t *testing.T) {
 			`{get: "/l", body:`, `"early"`},
 		{http + "gives both 'replies' and 'responseHeaders'; give each response in 'replies'",
 			`{get: "/m", responseHeaders:`, `{"x-c": "1"}`},
+
+		{stub + "is never used: rule 1 before it matches every call it matches",
+			`{call: "lookup", args: ["a", 2], result: 2.5}`, `{call`},
+		{stub + "is never used: rule 3 before it matches every call it matches",
+			`{get: "orders/o-1", query: {verbose: true}}`, `{get`},
+		{stub + "is never used: rule 5 before it matches every call it matches", `{call: "close"}`, `{call`},
+		{http + "is never used: rule 1 before it matches every call it matches", `{get: "/n/7"`, `{get`},
+		{http + "is never used: rule 3 before it matches every call it matches",
+			`{post: "/n", payload: "p", query: {q: "1"}}`, `{post`},
 	}
 	diags := compilation.DiagnosticResult().Diagnostics()
 	if len(diags) != len(tests) {

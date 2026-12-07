@@ -201,6 +201,17 @@ func MessageSenders() map[string]string {
 	return map[string]string{MQTTClientClass: "mqtt:Client"}
 }
 
+// Warning is a warning the compiler plugin found in the module's code. bal
+// test shows it before running the tests; it never fails the run.
+type Warning struct {
+	Message string
+	// Pos starts the code the warning is about; EndLine and EndColumn end it
+	// in the same file, zero-based like Pos.
+	Pos       SourcePos
+	EndLine   int
+	EndColumn int
+}
+
 // TestPlan holds every @test:* annotated function found in one module.
 type TestPlan struct {
 	Tests        []TestFunction
@@ -211,6 +222,7 @@ type TestPlan struct {
 	BeforeGroups []GroupHook
 	AfterGroups  []GroupHook
 	Mock         MockPlan
+	Warnings     []Warning
 }
 
 // HasAny reports whether anything was discovered at all — a module with no

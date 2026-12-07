@@ -16,7 +16,10 @@
 
 package testplan
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestStoreAndLoad(t *testing.T) {
 	t.Parallel()
@@ -30,6 +33,25 @@ func TestStoreAndLoad(t *testing.T) {
 	}
 	if got != plan {
 		t.Error("expected Load to return the exact same pointer Store was given")
+	}
+}
+
+func TestStoreAndLoad_KeepsWarnings(t *testing.T) {
+	t.Parallel()
+	key := ModuleKey{Org: "testorg", Module: "store_test_mod_warnings"}
+	want := []Warning{{
+		Message:   "'airline.url' reads a field of a client that tests stub; it reads nil until the real client is created",
+		Pos:       SourcePos{File: "main.bal", Line: 4, Column: 11},
+		EndLine:   4,
+		EndColumn: 22,
+	}}
+	Store(key, &TestPlan{Warnings: slices.Clone(want)})
+	got, ok := Load(key)
+	if !ok {
+		t.Fatal("expected Load to find the stored plan")
+	}
+	if !slices.Equal(got.Warnings, want) {
+		t.Errorf("warnings = %+v, want %+v", got.Warnings, want)
 	}
 }
 

@@ -108,7 +108,8 @@ type methodSignature struct {
 // checked when the rule is used.
 func (s *mockScanner) checkRules(fn string, inv *ast.BLangInvocation, ref model.SymbolRef) {
 	c := &ruleChecker{s: s, fn: fn, class: ref, className: displayClass(s.symbolKey(ref))}
-	for _, arg := range inv.ArgExprs[1:] {
+	var earlier []numberedRule
+	for i, arg := range inv.ArgExprs[1:] {
 		rule, ok := newRuleLiteral(arg)
 		if !ok {
 			continue
@@ -119,6 +120,210 @@ func (s *mockScanner) checkRules(fn string, inv *ast.BLangInvocation, ref model.
 		case fnHTTPStub:
 			c.checkHTTPRule(rule)
 		}
+		if j := slices.IndexFunc(earlier, func(e numberedRule) bool { return c.covers(e.rule, rule) }); j >= 0 {
+			c.report(arg, "is never used: rule %d before it matches every call it matches", earlier[j].number)
+		}
+		earlier = append(earlier, numberedRule{number: i + 1, rule: rule})
+	}
+}
+
+// numberedRule is a rule of a stub call with its number among the call's
+// rules, from 1.
+type numberedRule struct {
+	number int
+	rule   ruleLiteral
+}
+
+// covers reports whether every call that rule later matches is matched by
+// rule earlier, so later is never used: rules are tried in order and the
+// first that matches answers. It is true only when that is certain from
+// constants: earlier names no kind of call or the same one, its path template
+// takes every path later's takes, and each other part earlier matches is
+// matched the same way by later.
+func (c *ruleChecker) covers(earlier, later ruleLiteral) bool {
+	inputs := c.inputFields()
+	earlierKind, ok := singleNamedCall(earlier, c.namedCalls())
+	if !ok {
+		return false
+	}
+	laterKind, ok := singleNamedCall(later, c.namedCalls())
+	if !ok || (earlierKind != "" && earlierKind != laterKind) {
+		return false
+	}
+	if earlierKind != "" && !c.kindCovers(earlierKind, earlier, later) {
+		return false
+	}
+	for _, f := range earlier {
+		if f.name == earlierKind || !slices.Contains(inputs, f.name) {
+			continue
+		}
+		laterValue, ok := later.field(f.name)
+		if !ok || !partCovers(f.name, f.value, laterValue) {
+			return false
+		}
+		if f.name == testplan.RulePath && !sameConstant(earlier, later, earlierKind) {
+			return false
+		}
+	}
+	return true
+}
+
+// namedCalls are the fields that name the kind of call a rule matches.
+func (c *ruleChecker) namedCalls() []string {
+	if c.fn == fnHTTPStub {
+		return testplan.RuleAccessors
+	}
+	return slices.Concat([]string{testplan.RuleCall}, testplan.RuleAccessors)
+}
+
+// inputFields are the fields of a rule that match a part of a call.
+func (c *ruleChecker) inputFields() []string {
+	if c.fn == fnHTTPStub {
+		return slices.Concat(testplan.RuleAccessors,
+			[]string{testplan.RulePath, testplan.RuleQuery, testplan.RuleHeaders, testplan.RulePayload})
+	}
+	return slices.Concat(c.namedCalls(), []string{testplan.RulePath, testplan.RuleQuery, testplan.RuleArgs})
+}
+
+// singleNamedCall returns the field of names that rule names its kind of
+// call by, or "" when it names none; ok is false when it names several.
+func singleNamedCall(rule ruleLiteral, names []string) (string, bool) {
+	named := ""
+	for _, f := range rule {
+		if !slices.Contains(names, f.name) {
+			continue
+		}
+		if named != "" {
+			return "", false
+		}
+		named = f.name
+	}
+	return named, true
+}
+
+// kindCovers reports whether earlier's call or path template under kind
+// matches every call later's matches: the same method name, or a template
+// of as many segments in which each is a path parameter or later's literal
+// segment.
+func (c *ruleChecker) kindCovers(kind string, earlier, later ruleLiteral) bool {
+	earlierValue, _ := earlier.field(kind)
+	laterValue, _ := later.field(kind)
+	earlierText, ok := constantString(earlierValue)
+	if !ok {
+		return false
+	}
+	laterText, ok := constantString(laterValue)
+	if !ok {
+		return false
+	}
+	if kind == testplan.RuleCall {
+		return earlierText == laterText
+	}
+	earlierSegments, ok := wellFormedTemplate(earlierText)
+	if !ok {
+		return false
+	}
+	laterSegments, ok := wellFormedTemplate(laterText)
+	if !ok || len(earlierSegments) != len(laterSegments) {
+		return false
+	}
+	for i, seg := range earlierSegments {
+		if _, isParam := templateParam(seg); isParam {
+			continue
+		}
+		if _, isParam := templateParam(laterSegments[i]); isParam || laterSegments[i] != seg {
+			return false
+		}
+	}
+	return true
+}
+
+// wellFormedTemplate returns the segments of a path template with no query
+// and only well-formed path parameters.
+func wellFormedTemplate(template string) ([]string, bool) {
+	if strings.Contains(template, "?") {
+		return nil, false
+	}
+	segments := templateSegments(template)
+	for _, seg := range segments {
+		name, isParam := templateParam(seg)
+		if isParam && (name == "" || strings.ContainsAny(name, "{}")) || !isParam && strings.ContainsAny(seg, "{}") {
+			return nil, false
+		}
+	}
+	return segments, true
+}
+
+// sameConstant reports whether earlier and later give the same constant
+// under field, so names they bind mean the same segments.
+func sameConstant(earlier, later ruleLiteral, field string) bool {
+	earlierValue, ok := earlier.field(field)
+	if !ok {
+		return false
+	}
+	laterValue, ok := later.field(field)
+	if !ok {
+		return false
+	}
+	return equalConstants(earlierValue, laterValue)
+}
+
+// partCovers reports whether earlier, the value a rule gives for the input
+// part name, matches every value later, another rule's value for it, matches:
+// each field of a mapping, or each leading argument, is the same constant in
+// later; any other part is the same constant.
+func partCovers(name string, earlier, later ast.BLangExpression) bool {
+	switch name {
+	case testplan.RuleArgs:
+		earlierList, ok := earlier.(*ast.BLangListConstructorExpr)
+		if !ok || slices.Contains(earlierList.SpreadMembers, true) {
+			return false
+		}
+		laterList, ok := later.(*ast.BLangListConstructorExpr)
+		if !ok || slices.Contains(laterList.SpreadMembers, true) || len(laterList.Exprs) < len(earlierList.Exprs) {
+			return false
+		}
+		for i, arg := range earlierList.Exprs {
+			if !equalConstants(arg, laterList.Exprs[i]) {
+				return false
+			}
+		}
+		return true
+	case testplan.RulePath, testplan.RuleQuery, testplan.RuleHeaders:
+		earlierFields, ok := newRuleLiteral(earlier)
+		if !ok {
+			return false
+		}
+		laterFields, ok := newRuleLiteral(later)
+		if !ok {
+			return false
+		}
+		for _, f := range earlierFields {
+			value, ok := laterFields.field(f.name)
+			if !ok || !equalConstants(f.value, value) {
+				return false
+			}
+		}
+		return true
+	default:
+		return equalConstants(earlier, later)
+	}
+}
+
+// equalConstants reports whether a and b are constants of the same simple
+// value: a string, an int, a float, a boolean or ().
+func equalConstants(a, b ast.BLangExpression) bool {
+	shapeA, shapeB := semtypes.SingleShape(a.Type()), semtypes.SingleShape(b.Type())
+	if shapeA.IsEmpty() || shapeB.IsEmpty() {
+		return false
+	}
+	switch va := shapeA.Get().Value.(type) {
+	case nil:
+		return shapeB.Get().Value == nil
+	case string, int64, float64, bool:
+		return shapeB.Get().Value == any(va)
+	default:
+		return false
 	}
 }
 

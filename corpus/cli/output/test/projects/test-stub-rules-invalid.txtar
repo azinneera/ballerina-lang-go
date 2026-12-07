@@ -36,10 +36,16 @@ error[SEMANTIC_ERROR]: test:httpStub rule 'get': path '/rates/EUR?date=today' ha
 51 |     test:httpStub(rates, {get: "/rates/EUR?date=today", body: {rate: 0.92}});
    |                                ^^^^^^^^^^^^^^^^^^^^^^^
 
-error[SEMANTIC_ERROR]: test:httpStub rule gives both 'failure' and 'status'; a failure has no response
-  --> tests/main_test.bal:57:92
+error[SEMANTIC_ERROR]: test:httpStub rule is never used: rule 1 before it matches every call it matches
+  --> tests/main_test.bal:59:9
    |
-57 |     test:httpStub(rates, {get: "/rates/{currency}", failure: "connection refused", status: 503});
+59 |         {get: "/rates/EUR", body: {rate: 0.92}}
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[SEMANTIC_ERROR]: test:httpStub rule gives both 'failure' and 'status'; a failure has no response
+  --> tests/main_test.bal:66:92
+   |
+66 |     test:httpStub(rates, {get: "/rates/{currency}", failure: "connection refused", status: 503});
    |                                                                                            ^^^
 
 ballerina: compilation contains errors
