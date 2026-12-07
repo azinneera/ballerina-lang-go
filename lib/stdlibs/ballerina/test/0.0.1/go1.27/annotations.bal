@@ -19,8 +19,10 @@
 # + enable - Flag to enable/disable test functions
 # + groups - List of groups that this test function belongs to
 # + dataProvider - Function, which will be used to feed data into this test
-# + before - Function to be run before the test is run
-# + after - Function to be run after the test is run
+# + before - Function to be run before each execution of the test (once per data row and per run)
+# + after - Function to be run after each execution of the test (once per data row and per run)
+# + beforeAll - Function to be run once before the first execution of the test, ahead of the `BeforeEach` and `before` functions; if it fails, the test is skipped
+# + afterAll - Function to be run once after the last execution of the test, behind the `after` and `AfterEach` functions
 # + dependsOn - A list of functions the test function depends on and will be run before the test
 # + serialExecution - Flag to mandate the test to run serially, despite the parallel eligibility
 # + minPassRate - Minimum average pass rate (0.0-1.0) required across `runs` executions for the test to be considered passed. Setting this or `runs` away from its default makes this an evaluation test
@@ -31,6 +33,8 @@ public type TestConfig record {
     function () returns DataProviderReturnType dataProvider?;
     function () returns (any|error) before?;
     function () returns (any|error) after?;
+    function () returns (any|error) beforeAll?;
+    function () returns (any|error) afterAll?;
     function[] dependsOn = [];
     true serialExecution?;
     float minPassRate = 1.0;
@@ -79,9 +83,9 @@ public annotation BeforeGroupsConfig BeforeGroups on function;
 # Identifies afterGroup function.
 public annotation AfterGroupsConfig AfterGroups on function;
 
-# Identifies beforeTest function.
+# Identifies a function that runs before each execution of every test (once per data row and per run).
 public annotation BeforeEach on function;
 
-# Identifies afterTest function.
+# Identifies a function that runs after each execution of every test (once per data row and per run).
 public annotation AfterEach on function;
 

@@ -1,0 +1,4 @@
+[package]
+org = "testorg"
+name = "mocktargets"
+version = "0.1.0"

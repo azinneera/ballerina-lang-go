@@ -19,7 +19,9 @@ function testDisabled() {
 
 @test:Config {
     runs: 4,
-    minPassRate: 0.8
+    minPassRate: 0.8,
+    beforeAll: beforeEachTest,
+    afterAll: afterEachTest
 }
 function testEvaluation() {
 }

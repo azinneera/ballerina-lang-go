@@ -145,6 +145,12 @@ func TestDiscoverTests_FiresDuringCompilation(t *testing.T) {
 	if testEvaluation.MinPassRate != 0.8 || testEvaluation.Runs != 4 || !testEvaluation.IsEvaluation() {
 		t.Errorf("testEvaluation: expected MinPassRate=0.8, Runs=4, IsEvaluation()=true, got %+v", testEvaluation)
 	}
+	if testEvaluation.BeforeAll != "beforeEachTest" || testEvaluation.AfterAll != "afterEachTest" {
+		t.Errorf("testEvaluation: expected BeforeAll=beforeEachTest, AfterAll=afterEachTest, got %+v", testEvaluation)
+	}
+	if testMain.BeforeAll != "" || testMain.AfterAll != "" {
+		t.Errorf("testMain: expected no BeforeAll/AfterAll, got %+v", testMain)
+	}
 
 	if len(plan.BeforeSuite) != 1 || plan.BeforeSuite[0].Name != "beforeAll" {
 		t.Errorf("expected BeforeSuite=[beforeAll], got %+v", plan.BeforeSuite)

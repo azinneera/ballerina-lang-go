@@ -44,6 +44,7 @@ const (
 func DiscoverTests(compilerCtx *context.CompilerContext, _ model.ExportedSymbolSpace, pkg *ast.BLangPackage) (*ast.BLangPackage, error) {
 	plan := discover(compilerCtx, pkg)
 	validateDependsOn(compilerCtx, pkg, plan)
+	scanMocks(compilerCtx, pkg, resolveTestAlias(pkg), plan)
 	testplan.Store(moduleKey(pkg), plan)
 	return pkg, nil
 }
@@ -192,6 +193,8 @@ func parseTestConfig(ctx *context.CompilerContext, fnName string, att ast.BLangA
 		DependsOn:       functionRefArrayField(fields, "dependsOn"),
 		Before:          functionRefField(fields, "before"),
 		After:           functionRefField(fields, "after"),
+		BeforeAll:       functionRefField(fields, "beforeAll"),
+		AfterAll:        functionRefField(fields, "afterAll"),
 		SerialExecution: boolField(fields, "serialExecution", false),
 		DataProvider:    functionRefField(fields, "dataProvider"),
 		MinPassRate:     floatField(fields, "minPassRate", 1.0),
@@ -272,6 +275,22 @@ func boolField(fields map[string]ast.BLangExpression, name string, defaultValue 
 		return defaultValue
 	}
 	return value
+}
+
+// stringField reads a string annotation field via its determined singleton
+// type — see boolField's doc comment. The second return is false when the
+// field is missing or not a known string.
+func stringField(fields map[string]ast.BLangExpression, name string) (string, bool) {
+	expr, ok := fields[name]
+	if !ok {
+		return "", false
+	}
+	shape := semtypes.SingleShape(expr.Type())
+	if shape.IsEmpty() {
+		return "", false
+	}
+	value, ok := shape.Get().Value.(string)
+	return value, ok
 }
 
 // floatField reads a float annotation field via its determined singleton
