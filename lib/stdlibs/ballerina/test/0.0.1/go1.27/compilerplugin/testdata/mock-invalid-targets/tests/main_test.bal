@@ -75,6 +75,54 @@ function mocksEventOfNonListenerClass() returns error? {
 }
 
 @test:Config
+function mocksEventOfHttpListener() returns error? {
+    any _ = check test:mockEvent(web, "get");
+    any _ = check test:mockEvent(http:Listener, "get");
+}
+
+@test:Config
+function mocksEventWithoutService() returns error? {
+    any _ = check test:mockEvent(quiet, "onMessage");
+}
+
+@test:Config
+function mocksEventOfAmbiguousService() returns error? {
+    any _ = check test:mockEvent(feed, "onMessage", [{payload: [1]}]);
+}
+
+@test:Config
+function mocksEventOfMissingService() returns error? {
+    any _ = check test:mockEvent(feed, "onMessage", [{payload: [2]}], 'service = "c");
+}
+
+@test:Config
+function mocksEventOfMissingMethod() returns error? {
+    any _ = check test:mockEvent(feed, "onMesage", [{payload: [3]}], "a");
+}
+
+@test:Config
+function mocksEventWithTooManyArgs() returns error? {
+    any _ = check test:mockEvent(feed, "onMessage", [{payload: [4]}, 1], "a");
+}
+
+@test:Config
+function mocksEventWithWrongArg() returns error? {
+    any _ = check test:mockEvent(feed, "onMessage", ["text"], "b");
+}
+
+@test:Config
+function mocksEventWithUntypedRecord() returns error? {
+    any _ = check test:mockEvent(feed, "onMessage", [{payload: [5]}], "b");
+}
+
+@test:Config
+function mocksEventOfCollidingCallers() returns error? {
+    mqtt:Message message = {payload: [6]};
+    any _ = check test:mockEvent(feed, "onMessage", [message], "a");
+    any _ = check test:mockEvent(mqtt:Listener, "onMessage", [message], "c");
+}
+
+@test:Config
 function readsLocalClient() returns error? {
     anydata[][] _ = test:created(check connect("local"));
 }

@@ -40,7 +40,21 @@ const (
 	// standInRecorder records the constructor arguments, then removes
 	// itself so the object is real.
 	standInRecorder
+	// standInListener is a listener test:mockEvent targets: it is never
+	// started, and it records the services attached to it.
+	standInListener
+	// standInCaller is a client test:mockEvent passes to a handler, such as
+	// mqtt:Caller: it answers from the stubs that cover it, and otherwise
+	// records the call and returns nil.
+	standInCaller
 )
+
+// attachedService is a service attached to a listener stand-in.
+type attachedService struct {
+	service *values.Object
+	// attachPoint is the attach point as test:mockEvent's 'service names it.
+	attachPoint string
+}
 
 // standIn is the stand-in handler installed on an object the plan names.
 type standIn struct {
@@ -53,6 +67,8 @@ type standIn struct {
 
 	mu       sync.Mutex
 	initArgs []values.BalValue
+	// services are the services attached to a listener stand-in.
+	services []attachedService
 
 	initOnce sync.Once
 	// initCtx is the context the real init runs on, while it runs; calls the
@@ -94,6 +110,9 @@ func displayClass(classKey string) string {
 }
 
 func (s *standIn) Handle(ctx *extern.Context, self *values.Object, call *extern.Call) (values.BalValue, bool) {
+	if s.kind == standInListener {
+		return s.mocking.handleListener(ctx, s, call)
+	}
 	if call.Kind == extern.CallMethod && call.Name == initMethod {
 		s.mocking.recordCreated(self, call.Args)
 		if s.kind == standInRecorder {

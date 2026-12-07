@@ -285,12 +285,7 @@ func stringField(fields map[string]ast.BLangExpression, name string) (string, bo
 	if !ok {
 		return "", false
 	}
-	shape := semtypes.SingleShape(expr.Type())
-	if shape.IsEmpty() {
-		return "", false
-	}
-	value, ok := shape.Get().Value.(string)
-	return value, ok
+	return constantString(expr)
 }
 
 // floatField reads a float annotation field via its determined singleton

@@ -184,6 +184,8 @@ type mocking struct {
 	calls        []recordedCall
 	created      []creation
 	failures     []failure
+	// listeners are the listener stand-ins, in the order they were created.
+	listeners []*values.Object
 }
 
 func registerMocking(rt *runtime.Runtime, matchers *matcherTable) {
@@ -197,6 +199,7 @@ func registerMocking(rt *runtime.Runtime, matchers *matcherTable) {
 	register("storedMessages", m.storedMessages)
 	register("recordedCalls", m.recordedCalls)
 	register("constructorArgs", m.constructorArgs)
+	register(fnMockEvent, m.mockEvent)
 	register("internalActivateMocking", m.activate)
 	register("internalEnterPhase", m.enterPhase)
 	register("internalEnterGroup", m.enterGroup)
@@ -216,13 +219,20 @@ func (m *mocking) onCreate(_ *extern.Context, obj *values.Object, classKey strin
 	if slices.Contains(m.plan.TestFiles, pos.File) {
 		return
 	}
-	if i := slices.IndexFunc(m.plan.Variables, func(v testplan.VariableTarget) bool {
+	at := func(v testplan.VariableTarget) bool {
 		return v.Pos.File == pos.File && v.Pos.Line == pos.Line && v.Pos.Column == pos.Column
-	}); i >= 0 {
+	}
+	if i := slices.IndexFunc(m.plan.Variables, at); i >= 0 {
 		obj.SetStandIn(newStandIn(standInClient, m, classKey, m.plan.Variables[i].Name))
 		return
 	}
+	if i := slices.IndexFunc(m.plan.EventListeners, at); i >= 0 {
+		m.addListener(obj, newStandIn(standInListener, m, classKey, m.plan.EventListeners[i].Name))
+		return
+	}
 	switch {
+	case slices.Contains(m.plan.EventListenerClasses, classKey):
+		m.addListener(obj, newStandIn(standInListener, m, classKey, ""))
 	case slices.Contains(m.plan.Classes, classKey):
 		obj.SetStandIn(newStandIn(standInClient, m, classKey, ""))
 	case slices.Contains(m.plan.CreatedClasses, classKey):
@@ -236,10 +246,11 @@ func (m *mocking) recordCreated(obj *values.Object, args []values.BalValue) {
 	m.created = append(m.created, creation{obj: obj, args: slices.Clone(args)})
 }
 
-// handle answers a call on a client stand-in other than init. When some
-// layer stubs the object, the first matching rule answers; failing that, a
-// message stub answers the calls its sender map covers; any other call
-// fails. Otherwise the real init runs once and the call passes through.
+// handle answers a call on a client or caller stand-in other than init. When
+// some layer stubs the object, the first matching rule answers; failing that,
+// a message stub answers the calls its sender map covers; any other call
+// fails. Otherwise a caller stand-in answers nil, and a client runs its real
+// init once and passes the call through.
 func (m *mocking) handle(ctx *extern.Context, s *standIn, self *values.Object, call *extern.Call) (values.BalValue, bool) {
 	tc := ctx.TypeCtx()
 	kind := s.stubKind()
@@ -252,6 +263,9 @@ func (m *mocking) handle(ctx *extern.Context, s *standIn, self *values.Object, c
 	m.record(self, view.record(ctx))
 	rules, store, stubbed := m.rulesFor(tc, self)
 	if !stubbed {
+		if s.kind == standInCaller {
+			return m.answerCaller(ctx, s, self, call)
+		}
 		if failure := s.realInit(ctx, self); failure != nil {
 			return failCall(tc, call.ExpectedType, failure)
 		}

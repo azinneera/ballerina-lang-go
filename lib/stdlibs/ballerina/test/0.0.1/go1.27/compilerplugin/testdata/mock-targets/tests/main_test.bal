@@ -43,12 +43,15 @@ function readsCreated() {
 
 @test:Config
 function mocksEvent() returns error? {
-    any _ = check test:mockEvent(orders, "onMessage");
+    mqtt:Message message = {payload: "o-1".toBytes()};
+    any _ = check test:mockEvent(orders, "onMessage", [message]);
+    test:ClientCall[] _ = test:callsTo(mqtt:Caller);
 }
 
 @test:Config
 function mocksEventOfClass() returns error? {
-    any _ = check test:mockEvent(mqtt:Listener, "onMessage", 'service = "orders");
+    mqtt:Message message = {payload: "o-1".toBytes()};
+    any _ = check test:mockEvent(mqtt:Listener, "onMessage", [message], 'service = "orders");
 }
 
 @test:Config

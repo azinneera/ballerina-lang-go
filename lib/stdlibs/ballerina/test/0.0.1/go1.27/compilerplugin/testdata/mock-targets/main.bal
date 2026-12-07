@@ -20,7 +20,15 @@ final mqtt:Client alerts = check new ("tcp://localhost:1883", "alerts");
 
 final mqtt:Client audit = checkpanic new ("tcp://localhost:1883", "audit");
 
-final mqtt:Listener orders = check new ("tcp://localhost:1883", "orders", "orders/#");
+listener mqtt:Listener orders = new ("tcp://localhost:1883", "orders", "orders/#");
+
+service "orders" on orders {
+    remote function onMessage(mqtt:Message message, mqtt:Caller caller) returns error? {
+        if message.payload.length() > 0 {
+            check caller->complete();
+        }
+    }
+}
 
 public function clients() returns [mqtt:Client, mqtt:Client, mqtt:Listener] {
     return [alerts, audit, orders];

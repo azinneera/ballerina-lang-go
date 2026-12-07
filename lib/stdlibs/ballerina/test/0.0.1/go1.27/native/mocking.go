@@ -28,7 +28,6 @@ import (
 // ballerina/test whose natives are not written yet. Each one fails when
 // called.
 var unimplementedMockingFunctions = []string{
-	"mockEvent",
 	"replace",
 	"replaceReturn",
 	"calls",

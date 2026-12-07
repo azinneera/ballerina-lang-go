@@ -64,7 +64,16 @@ public function messageStub(ClientTarget target) returns MessageStore {
 isolated function addMessageStub(ClientTarget target, MessageStore store) = external;
 
 # Calls remote method `method` of the service attached to `listener` and returns its result. The call does
-# not go through the listener: a listener used with `mockEvent` is not started.
+# not go through the listener: a listener used with `mockEvent` in any test is not started for the whole
+# run (its `init`, `attach`, `start` and stops do nothing, so it never connects, and the connector does not
+# check the service when it is attached). Each argument is converted to its parameter's type; the conversion
+# does not fill a record's default fields, so an argument for a record-typed parameter must be a value of
+# that type (`mqtt:Message message = {...};`), not a mapping constructor in `args`. A parameter
+# whose type is a client class, such as `mqtt:Caller`, is not passed in `args`: it gets a stand-in that
+# records its calls (`test:callsTo(mqtt:Caller)`) and returns nil, or fails the test with
+# "stub `mqtt:Caller->X` to give it a result" when the method's return type does not admit nil;
+# `test:stub(mqtt:Caller, ...)` rules answer instead. `mockEvent` is for event listeners: the compiler
+# rejects listeners of services callers connect to, such as `http:Listener`.
 #
 # + 'listener - The listener the service is attached to: a module-level listener variable set by `new`, or a
 # listener class (every instance created outside the test files, including inline ones such as

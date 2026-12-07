@@ -29,6 +29,44 @@ final mqtt:Listener events = checkpanic listen();
 
 final http:Client api = check new ("http://localhost:9090");
 
+listener mqtt:Listener feed = new ("tcp://localhost:1883", "feed", "feed/#");
+
+listener mqtt:Listener quiet = new ("tcp://localhost:1883", "quiet", "quiet/#");
+
+listener http:Listener web = new (9090);
+
+service "a" on feed {
+    remote function onMessage(mqtt:Message message, mqtt:Caller caller) returns error? {
+        if message.payload.length() > 0 {
+            check caller->complete();
+        }
+    }
+}
+
+service "b" on feed {
+    remote function onMessage(mqtt:Message message) returns error? {
+        if message.payload.length() == 0 {
+            return error("empty");
+        }
+    }
+}
+
+listener mqtt:Listener alarms = new ("tcp://localhost:1883", "alarms", "alarms/#");
+
+service "c" on alarms {
+    remote function onMessage(mqtt:Message message, mqtt:Client relay) returns error? {
+        if message.payload.length() > 0 {
+            _ = check relay->publish("relayed", message);
+        }
+    }
+}
+
+service on web {
+    resource function get status() returns string {
+        return "ok";
+    }
+}
+
 public function connect(string id) returns mqtt:Client|error {
     return new ("tcp://localhost:1883", id);
 }

@@ -66,6 +66,10 @@ func TestScanMocks_Targets(t *testing.T) {
 	if got, want := mock.EventListenerClasses, []string{mqttListenerKey}; !reflect.DeepEqual(got, want) {
 		t.Errorf("EventListenerClasses = %v, want %v", got, want)
 	}
+	wantCallers := []testplan.EventCaller{{Listener: mqttListenerKey, Method: "onMessage", Index: 1, Class: "ballerina/mqtt:Caller"}}
+	if !reflect.DeepEqual(mock.EventCallers, wantCallers) {
+		t.Errorf("EventCallers = %+v, want %+v", mock.EventCallers, wantCallers)
+	}
 	if len(mock.TestFiles) != 1 || filepath.Base(mock.TestFiles[0]) != "main_test.bal" {
 		t.Errorf("TestFiles = %v, want only main_test.bal", mock.TestFiles)
 	}
@@ -202,6 +206,22 @@ func TestScanMocks_InvalidTargets(t *testing.T) {
 		{"'events' is not set by 'new'; test:mockEvent needs a listener set by 'new'", `events, "onMessage"`},
 		{"test:mockEvent target 'connected' is not a listener class or a module-level listener variable", `connected, "onMessage"`},
 		{"test:mockEvent target 'Counter' is not a listener class or a module-level listener variable", `Counter, "onMessage"`},
+		{"test:mockEvent target 'web' is a listener of a service callers connect to; call the service with its client",
+			`web, "get"`},
+		{"test:mockEvent target 'http:Listener' is a listener of a service callers connect to; call the service with its client",
+			`http:Listener, "get"`},
+		{"test:mockEvent target 'quiet' has no service declared on it", `quiet, "onMessage"`},
+		{"test:mockEvent target 'feed' has several services declared on it; name one with 'service",
+			`feed, "onMessage", [{payload: [1]}]`},
+		{"test:mockEvent target 'feed' has no service declared at 'c'", `"c")`},
+		{"'onMesage' is not a remote method of the service on 'feed'", `"onMesage"`},
+		{"test:mockEvent passes 2 arguments to 'onMessage', which takes 1; test:mockEvent passes 'caller' itself",
+			`[{payload: [4]}, 1]`},
+		{"test:mockEvent argument 1 does not fit parameter 'message' of 'onMessage'", `"text"`},
+		{"pass a value of type 'mqtt:Message' to test:mockEvent; declare it first, e.g. 'mqtt:Message message = {...}'",
+			`{payload: [5]}`},
+		{"test:mockEvent cannot tell the Caller of 'onMessage' apart: services 'a' and 'c' on 'mqtt:Listener' " +
+			"take different client classes at parameter 2 ('mqtt:Caller' and 'mqtt:Client')", `mqtt:Listener, "onMessage", [message], "c"`},
 		{"test:created target is not a client class or a module-level client variable set by 'new'", `check connect("local"));`},
 		{"test:created target 'Counter' is not a client class or a module-level client variable set by 'new'", "Counter);"},
 		{"test:created target 'counter' is not a client class or a module-level client variable set by 'new'", "counter);"},

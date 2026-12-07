@@ -110,11 +110,9 @@ func isInferredTypedesc(ctx *extern.Context, self *values.Object, call *extern.C
 	if _, ok := last.(*values.TypeDesc); !ok {
 		return false
 	}
-	h, ok := ctx.LookupRemoteMethod(self, call.Name)
+	h, ok := lookupMethod(ctx, self, call.Name)
 	if !ok {
-		if h, ok = ctx.LookupObjectMethod(self, call.Name); !ok {
-			return false
-		}
+		return false
 	}
 	_, hasSignature := ctx.MethodSignature(h)
 	return !hasSignature

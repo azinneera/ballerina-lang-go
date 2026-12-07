@@ -137,6 +137,20 @@ type ClientMethods struct {
 	Resources []ResourceMethod
 }
 
+// EventCaller is a parameter of a remote method of a service test:mockEvent
+// can call whose type is a client class, such as mqtt:Caller. test:mockEvent
+// passes a recording stand-in of the class for it.
+type EventCaller struct {
+	// Listener is the class key of the listener the service is attached to.
+	Listener string
+	// Method is the remote method's name.
+	Method string
+	// Index is the parameter's position.
+	Index int
+	// Class is the class key of the parameter's type.
+	Class string
+}
+
 // MockPlan lists the mocking targets the test files of a module name.
 type MockPlan struct {
 	// Variables are module-level client variables some stub names; they are
@@ -153,7 +167,11 @@ type MockPlan struct {
 	// EventListenerClasses are the class keys of the listener classes
 	// test:mockEvent names; their instances are created as stand-ins.
 	EventListenerClasses []string
-	Replacements         []Replacement
+	// EventCallers are the client-class parameters of the remote methods of
+	// the services attached to the listeners in EventListeners and
+	// EventListenerClasses.
+	EventCallers []EventCaller
+	Replacements []Replacement
 	// ClientMethods describe every class in Classes and the class of every
 	// variable in Variables.
 	ClientMethods []ClientMethods
