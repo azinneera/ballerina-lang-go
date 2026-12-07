@@ -1,0 +1,4 @@
+[package]
+org = "testorg"
+name = "stubreset"
+version = "0.1.0"

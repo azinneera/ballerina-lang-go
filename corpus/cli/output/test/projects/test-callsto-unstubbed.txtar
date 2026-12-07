@@ -1,0 +1,11 @@
+-- stdout --
+-- stderr --
+error[SEMANTIC_ERROR]: test:callsTo target 'ldap:Client' is not stubbed by any test
+  --> tests/main_test.bal:23:36
+   |
+23 |     test:assertEquals(test:callsTo(ldap:Client).length(), 1);
+   |                                    ^^^^^^^^^^^
+
+ballerina: compilation contains errors
+-- exitcode --
+1

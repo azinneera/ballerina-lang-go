@@ -1,0 +1,4 @@
+[package]
+org = "testorg"
+name = "mockscopes"
+version = "0.1.0"

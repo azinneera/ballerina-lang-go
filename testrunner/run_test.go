@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ballerina-nutcracker/ballerina/bir"
 	_ "github.com/ballerina-nutcracker/ballerina/compilerpluginregistry"
 	_ "github.com/ballerina-nutcracker/ballerina/lib/rt"
 	"github.com/ballerina-nutcracker/ballerina/platform/palnative"
@@ -103,6 +104,25 @@ func TestRun_WritesFailureNoticeLive(t *testing.T) {
 // populate testplan's stash) and returns a runtime ready for invocation.
 func compileAndRun(t *testing.T, name string) (*runtime.Runtime, *testplan.TestPlan) {
 	t.Helper()
+	return compileAndStart(t, name, false)
+}
+
+// compileAndStart is compileAndRun, with mocking active and the root package
+// initialised as bal test does when mocking is true.
+func compileAndStart(t *testing.T, name string, mocking bool) (*runtime.Runtime, *testplan.TestPlan) {
+	t.Helper()
+	rt, plan, err := compileAndInit(t, name, mocking)
+	if err != nil {
+		t.Fatalf("rt.Init: %v", err)
+	}
+	rt.Listen()
+	return rt, plan
+}
+
+// compileAndInit compiles testdata/name and initialises its packages,
+// returning the error initialisation stopped with, if any.
+func compileAndInit(t *testing.T, name string, mocking bool) (*runtime.Runtime, *testplan.TestPlan, error) {
+	t.Helper()
 
 	absPath, err := filepath.Abs(filepath.Join("testdata", name))
 	if err != nil {
@@ -153,14 +173,21 @@ func compileAndRun(t *testing.T, name string) (*runtime.Runtime, *testplan.TestP
 	pal, cleanup := palnative.NewPlatform()
 	t.Cleanup(cleanup)
 	rt := runtime.NewRuntime(pal, project.Environment().TypeEnv())
-	for _, birPkg := range birPkgs {
-		if err := rt.Init(*birPkg); err != nil {
-			t.Fatalf("rt.Init: %v", err)
+	if mocking {
+		if err := testrunner.ActivateMocking(rt, "testorg", name); err != nil {
+			t.Fatalf("ActivateMocking: %v", err)
 		}
 	}
-	rt.Listen()
-
-	return rt, plan
+	for _, birPkg := range birPkgs {
+		initPkg := rt.Init
+		if mocking && birPkg.PackageID.OrgName.Value() == "testorg" {
+			initPkg = func(pkg bir.BIRPackage) error { return testrunner.InitRootPackage(rt, pkg) }
+		}
+		if err := initPkg(*birPkg); err != nil {
+			return rt, plan, err
+		}
+	}
+	return rt, plan, nil
 }
 
 func resultsByName(results []testrunner.Result) map[string]testrunner.Result {

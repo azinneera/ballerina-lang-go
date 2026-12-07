@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/ballerina-nutcracker/ballerina/ast"
+	"github.com/ballerina-nutcracker/ballerina/bir"
 	"github.com/ballerina-nutcracker/ballerina/cli/internal/testfilter"
 	debugcommon "github.com/ballerina-nutcracker/ballerina/common"
 	_ "github.com/ballerina-nutcracker/ballerina/lib/rt"
@@ -565,8 +566,11 @@ func runTestsForModule(cmd *cobra.Command, opts *testCmdOptions, stderr io.Write
 
 	rootOrg := module.PackageInstance().PackageOrg().Value()
 	rootName := pkgName
+	isRoot := func(birPkg *bir.BIRPackage) bool {
+		return birPkg.PackageID.OrgName.Value() == rootOrg && birPkg.PackageID.PkgName.Value() == rootName
+	}
 	for _, birPkg := range birPkgs {
-		if birPkg.PackageID.OrgName.Value() == rootOrg && birPkg.PackageID.PkgName.Value() == rootName {
+		if isRoot(birPkg) {
 			// bal test never runs the package's own main() — only the
 			// directly-invoked test/hook functions drive execution.
 			birPkg.MainFunction = nil
@@ -577,8 +581,17 @@ func runTestsForModule(cmd *cobra.Command, opts *testCmdOptions, stderr io.Write
 	pal, cleanupSignals := palnative.NewPlatform()
 	defer cleanupSignals()
 	rt := runtime.NewRuntime(pal, tyEnv)
+	if err := testrunner.ActivateMocking(rt, rootOrg, moduleName); err != nil {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), err)
+		cmd.SilenceErrors = true
+		return 1, err
+	}
 	for _, birPkg := range birPkgs {
-		if err := rt.Init(*birPkg); err != nil {
+		initPkg := rt.Init
+		if isRoot(birPkg) {
+			initPkg = func(pkg bir.BIRPackage) error { return testrunner.InitRootPackage(rt, pkg) }
+		}
+		if err := initPkg(*birPkg); err != nil {
 			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), err)
 			cmd.SilenceErrors = true
 			return 1, err

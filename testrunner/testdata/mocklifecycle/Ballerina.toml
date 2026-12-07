@@ -1,0 +1,4 @@
+[package]
+org = "testorg"
+name = "mocklifecycle"
+version = "0.1.0"

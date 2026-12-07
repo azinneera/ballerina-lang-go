@@ -1,0 +1,18 @@
+-- stdout --
+
+Running Tests
+
+	stubgroups
+		[pass] readsPeopleMail
+		[pass] readsStaffMail
+		[pass] realAfterTheGroups
+
+
+		3 passing
+		0 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+-- exitcode --
+0

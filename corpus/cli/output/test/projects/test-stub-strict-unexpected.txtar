@@ -1,0 +1,27 @@
+-- stdout --
+
+Running Tests
+
+	stubstrictunexpected
+
+	readsMail has failed.
+
+
+		[fail] readsMail:
+
+		    unexpected call: ldap:Client directory->getEntry("uid=ann,ou=staff", ())
+			nearest rule: {call: "getEntry", args: ["uid=ann,ou=people"], result: {mail: "ann@example.com"}}
+			  $.args[0]  expected "uid=ann,ou=people"  actual "uid=ann,ou=staff"
+			
+			
+
+
+		0 passing
+		1 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+ballerina: there are test failures
+-- exitcode --
+1

@@ -1,0 +1,23 @@
+-- stdout --
+
+Running Tests
+
+	stubbeforeall
+		[pass] everyRow#first
+		[pass] everyRow#second
+		[pass] everyRun
+
+		    evaluation passed with an average pass rate of 1.0
+			
+		[pass] singleExecution
+		[pass] realAfterTheTests
+
+
+		5 passing
+		0 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+-- exitcode --
+0

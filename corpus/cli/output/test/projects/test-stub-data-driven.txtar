@@ -1,0 +1,30 @@
+-- stdout --
+
+Running Tests
+
+	stubdatadriven
+
+	failsOnlyTheUnansweredRow:unknown has failed.
+
+		[pass] failsOnlyTheUnansweredRow#known
+		[pass] readsMailOfEachUser#ann
+		[pass] readsMailOfEachUser#bob
+
+		[fail] failsOnlyTheUnansweredRow#unknown:
+
+		    unexpected call: ldap:Client directory->getEntry("uid=carl,ou=people", ())
+			nearest rule: {call: "getEntry", args: ["uid=ann,ou=people"], result: {mail: "ann@example.com"}}
+			  $.args[0]  expected "uid=ann,ou=people"  actual "uid=carl,ou=people"
+			
+			
+
+
+		3 passing
+		1 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+ballerina: there are test failures
+-- exitcode --
+1

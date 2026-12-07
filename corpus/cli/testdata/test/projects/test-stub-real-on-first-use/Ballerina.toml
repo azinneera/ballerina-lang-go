@@ -1,0 +1,4 @@
+[package]
+org = "testorg"
+name = "stubrealonfirstuse"
+version = "0.1.0"
