@@ -1,0 +1,47 @@
+-- stdout --
+-- stderr --
+error[SEMANTIC_ERROR]: test:stub rule 'call': 'getEntri' is not a remote or plain method of 'ldap:Client'
+  --> tests/main_test.bal:21:33
+   |
+21 |     test:stub(directory, {call: "getEntri", result: {mail: "Ann@Example.com"}});
+   |                                 ^^^^^^^^^^
+
+error[SEMANTIC_ERROR]: test:stub rule 'args' gives 4 arguments, but 'compare' of 'ldap:Client' takes 3
+  --> tests/main_test.bal:27:50
+   |
+27 |     test:stub(directory, {call: "compare", args: ["uid=ann,ou=people", "uid", "ann", "exact"], result: true});
+   |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[SEMANTIC_ERROR]: test:stub rule 'result': value of type 'string' does not fit the return type 'boolean|error' of 'compare' of 'ldap:Client'
+  --> tests/main_test.bal:33:52
+   |
+33 |     test:stub(directory, {call: "compare", result: "yes"});
+   |                                                    ^^^^^
+
+error[SEMANTIC_ERROR]: test:stub rule 'path' cannot match a method call; match the arguments of a method with 'args'
+  --> tests/main_test.bal:39:50
+   |
+39 |     test:stub(directory, {call: "compare", path: {uid: "ann"}, result: true});
+   |                                                  ^^^^^^^^^^^^
+
+error[SEMANTIC_ERROR]: test:httpStub rule 'headers' names 'Accept'; request headers are matched by their lower-case names, 'accept'
+  --> tests/main_test.bal:45:63
+   |
+45 |     test:httpStub(rates, {get: "/rates/{currency}", headers: {"Accept": "application/json"}, body: {rate: 0.92}});
+   |                                                               ^^^^^^^^
+
+error[SEMANTIC_ERROR]: test:httpStub rule 'get': path '/rates/EUR?date=today' has a query; match it with 'query'
+  --> tests/main_test.bal:51:32
+   |
+51 |     test:httpStub(rates, {get: "/rates/EUR?date=today", body: {rate: 0.92}});
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^
+
+error[SEMANTIC_ERROR]: test:httpStub rule gives both 'failure' and 'status'; a failure has no response
+  --> tests/main_test.bal:57:92
+   |
+57 |     test:httpStub(rates, {get: "/rates/{currency}", failure: "connection refused", status: 503});
+   |                                                                                            ^^^
+
+ballerina: compilation contains errors
+-- exitcode --
+1

@@ -327,7 +327,7 @@ func (v *callView) describe(r *renderer) string {
 func (v *callView) record(ctx *extern.Context) *values.Map {
 	var entries []values.MapEntry
 	if v.accessor == "" {
-		entries = append(entries, values.MapEntry{Key: ruleCall, Value: v.method})
+		entries = append(entries, values.MapEntry{Key: testplan.RuleCall, Value: v.method})
 	} else {
 		entries = append(entries, values.MapEntry{Key: v.accessor, Value: v.pathText()})
 	}
@@ -337,9 +337,9 @@ func (v *callView) record(ctx *extern.Context) *values.Map {
 		for i, e := range v.query {
 			query[i] = values.MapEntry{Key: e.Key, Value: toAnydata(ctx, e.Value)}
 		}
-		entries = append(entries, values.MapEntry{Key: ruleQuery, Value: newViewMap(query)})
+		entries = append(entries, values.MapEntry{Key: testplan.RuleQuery, Value: newViewMap(query)})
 	case len(v.args) > 0:
-		entries = append(entries, values.MapEntry{Key: ruleArgs, Value: anydataList(ctx, v.args)})
+		entries = append(entries, values.MapEntry{Key: testplan.RuleArgs, Value: anydataList(ctx, v.args)})
 	}
 	return newViewMap(entries)
 }
@@ -347,15 +347,15 @@ func (v *callView) record(ctx *extern.Context) *values.Map {
 // compareRule adds to c every way the call differs from the input parts of
 // rule; parts the rule leaves out are not compared.
 func (v *callView) compareRule(c *comparison, rule *values.Map) {
-	if name, ok := rule.Get(ruleCall); ok {
+	if name, ok := rule.Get(testplan.RuleCall); ok {
 		if v.accessor != "" {
-			c.add(rootPath+"."+ruleCall, c.compact(name), c.compact(v.accessor+" "+v.pathText()))
+			c.add(rootPath+"."+testplan.RuleCall, c.compact(name), c.compact(v.accessor+" "+v.pathText()))
 		} else {
-			c.compare(v.method, name, rootPath+"."+ruleCall)
+			c.compare(v.method, name, rootPath+"."+testplan.RuleCall)
 		}
 	}
 	var bound []values.MapEntry
-	for _, accessor := range accessors {
+	for _, accessor := range testplan.RuleAccessors {
 		template, ok := rule.Get(accessor)
 		if !ok {
 			continue
@@ -371,16 +371,16 @@ func (v *callView) compareRule(c *comparison, rule *values.Map) {
 			c.add(path, c.compact(template), c.compact(v.pathText()))
 		}
 	}
-	if want, ok := rule.Get(rulePath); ok {
-		c.compare(newViewMap(bound), want, rootPath+"."+rulePath)
+	if want, ok := rule.Get(testplan.RulePath); ok {
+		c.compare(newViewMap(bound), want, rootPath+"."+testplan.RulePath)
 	}
-	if want, ok := rule.Get(ruleQuery); ok {
-		c.compare(newViewMap(v.query), want, rootPath+"."+ruleQuery)
+	if want, ok := rule.Get(testplan.RuleQuery); ok {
+		c.compare(newViewMap(v.query), want, rootPath+"."+testplan.RuleQuery)
 	}
-	if want, ok := rule.Get(ruleArgs); ok {
+	if want, ok := rule.Get(testplan.RuleArgs); ok {
 		// Trailing arguments may be left out of a rule.
 		args := v.args[:min(len(v.args), want.(*values.List).Len())]
-		c.compare(newAnyList(c.ctx, args), want, rootPath+"."+ruleArgs)
+		c.compare(newAnyList(c.ctx, args), want, rootPath+"."+testplan.RuleArgs)
 	}
 }
 

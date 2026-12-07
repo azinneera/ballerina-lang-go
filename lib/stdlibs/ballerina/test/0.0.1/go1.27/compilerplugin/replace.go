@@ -184,14 +184,15 @@ func (s *mockScanner) fitsReturnType(valueType, returnType semtypes.SemType) boo
 	if semtypes.IsSubtype(s.typeCtx, valueType, returnType) {
 		return true
 	}
-	numeric := []semtypes.SemType{semtypes.Int, semtypes.Float, semtypes.Decimal}
-	isNumber := slices.ContainsFunc(numeric, func(ty semtypes.SemType) bool {
-		return semtypes.IsSubtype(s.typeCtx, valueType, ty)
-	})
-	return isNumber && slices.ContainsFunc(numeric, func(ty semtypes.SemType) bool {
-		return semtypes.IsSubtype(s.typeCtx, ty, returnType)
-	})
+	return semtypes.IsSubtype(s.typeCtx, valueType, semtypes.Number) &&
+		slices.ContainsFunc(numericTypes, func(ty semtypes.SemType) bool {
+			return semtypes.IsSubtype(s.typeCtx, ty, returnType)
+		})
 }
+
+// numericTypes are the numeric basic types, between which constants are
+// converted.
+var numericTypes = []semtypes.SemType{semtypes.Int, semtypes.Float, semtypes.Decimal}
 
 // returnType is the return type of fn.
 func (s *mockScanner) returnType(fn *ast.BLangFunction) semtypes.SemType {
@@ -262,7 +263,7 @@ func (s *mockScanner) insertReplacementChecks(exported model.ExportedSymbolSpace
 func (s *mockScanner) testFunction(exported model.ExportedSymbolSpace, name string) (model.SymbolRef, error) {
 	ref, ok := exported.GetInternalSymbol(name)
 	if !ok || s.compilerCtx.SymbolKind(ref) != model.SymbolKindFunction {
-		return model.SymbolRef{}, fmt.Errorf("ballerina/test compiler plugin: function %s not found", name)
+		return model.SymbolRef{}, fmt.Errorf("%sfunction %s not found", internalErrorPrefix, name)
 	}
 	return ref, nil
 }

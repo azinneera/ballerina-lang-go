@@ -141,6 +141,26 @@ func TestScanMocks_ClientMethods(t *testing.T) {
 	}
 }
 
+// TestScanMocks_ResourcePaths checks the paths the plan gives for the
+// resource methods of a stubbed class: a literal segment by its text, a path
+// parameter as "".
+func TestScanMocks_ResourcePaths(t *testing.T) {
+	t.Parallel()
+	described := loadStubRules(t).Mock.ClientMethods
+	i := slices.IndexFunc(described, func(c testplan.ClientMethods) bool { return c.Class == storeKey })
+	if i < 0 {
+		t.Fatalf("ClientMethods = %+v, want %s", described, storeKey)
+	}
+	want := []testplan.ResourceMethod{
+		{Accessor: "get", Path: []string{"orders", ""}, Params: []testplan.Param{{Name: "verbose"}}},
+		{Accessor: "get", Path: []string{"orders", "", "items"}, Params: []testplan.Param{{Name: "page", IncludedRecord: true}}},
+		{Accessor: "post", Path: []string{"orders"}, Params: []testplan.Param{{Name: "payload"}}},
+	}
+	if got := described[i].Resources; !reflect.DeepEqual(got, want) {
+		t.Errorf("Resources = %+v, want %+v", got, want)
+	}
+}
+
 func TestScanMocks_PositionMatchesBIR(t *testing.T) {
 	t.Parallel()
 	compilation, plan := loadMockTargets(t)

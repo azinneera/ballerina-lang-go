@@ -30,19 +30,6 @@ import (
 	"github.com/ballerina-nutcracker/ballerina/values"
 )
 
-// Fields of test:StubRule and test:ClientCall.
-const (
-	ruleCall    = "call"
-	rulePath    = "path"
-	ruleQuery   = "query"
-	ruleArgs    = "args"
-	ruleResult  = "result"
-	ruleResults = "results"
-)
-
-// accessors are the resource accessors a rule can name.
-var accessors = []string{"get", "post", "put", "patch", "delete"}
-
 // level is where in the run a stub is set. It decides how long the stub
 // lasts, like the scope of a variable.
 type level int
@@ -122,14 +109,14 @@ type stubRule struct {
 // call with the last repeating, or result; nil when it has neither.
 func (r *stubRule) next() values.BalValue {
 	defer func() { r.calls++ }()
-	if results, ok := r.spec.Get(ruleResults); ok {
+	if results, ok := r.spec.Get(testplan.RuleResults); ok {
 		list := results.(*values.List)
 		if list.Len() == 0 {
 			return nil
 		}
 		return list.Get(min(r.calls, list.Len()-1))
 	}
-	result, _ := r.spec.Get(ruleResult)
+	result, _ := r.spec.Get(testplan.RuleResult)
 	return result
 }
 

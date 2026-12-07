@@ -45,6 +45,9 @@ const (
 	// httpClientClass is the class key of http:Client, whose calls only
 	// test:httpStub answers.
 	httpClientClass = "ballerina/http:Client"
+	// internalErrorPrefix starts the message of a fault of the plugin or of
+	// the compiler's view of a module, not of the module's code.
+	internalErrorPrefix = "ballerina/test compiler plugin: "
 )
 
 // Positions of the arguments of test:mockEvent after the listener.
@@ -130,7 +133,11 @@ func scanMocks(compilerCtx *context.CompilerContext, exported model.ExportedSymb
 		s.checkCallsTarget(target)
 	}
 	for _, key := range s.stubbedClassOrder {
-		s.mock.ClientMethods = append(s.mock.ClientMethods, s.clientMethods(key, s.stubbedClasses[key]))
+		described, err := s.clientMethods(key, s.stubbedClasses[key])
+		if err != nil {
+			return err
+		}
+		s.mock.ClientMethods = append(s.mock.ClientMethods, described)
 	}
 	return s.insertReplacementChecks(exported)
 }
@@ -144,42 +151,83 @@ func (s *mockScanner) addStubbedClass(key string, ref model.SymbolRef) {
 }
 
 // clientMethods describes the remote, plain and resource methods of the
-// class ref by their parameters.
-func (s *mockScanner) clientMethods(key string, ref model.SymbolRef) testplan.ClientMethods {
+// class ref, whose class key is key, by their parameters.
+func (s *mockScanner) clientMethods(key string, ref model.SymbolRef) (testplan.ClientMethods, error) {
 	described := testplan.ClientMethods{Class: key}
-	if atom := semtypes.ToObjectAtomicType(s.typeCtx, s.compilerCtx.SymbolType(ref)); atom != nil {
-		if table, ok := s.compilerCtx.ObjectMethodTable(atom); ok {
-			for _, name := range slices.Sorted(maps.Keys(table.Methods)) {
-				described.Methods = append(described.Methods, testplan.Method{
-					Name:   model.StripRemotePrefix(name),
-					Params: s.params(table.Methods[name]),
-				})
-			}
-		}
+	methods, err := s.methods(ref)
+	if err != nil {
+		return testplan.ClientMethods{}, err
 	}
+	for _, name := range slices.Sorted(maps.Keys(methods)) {
+		described.Methods = append(described.Methods, testplan.Method{
+			Name:   model.StripRemotePrefix(name),
+			Params: s.params(methods[name]),
+		})
+	}
+	resources, err := s.resources(ref)
+	if err != nil {
+		return testplan.ClientMethods{}, err
+	}
+	for _, resource := range resources {
+		method := resource.ResourceMethod
+		method.Params = s.params(resource.ref)
+		described.Resources = append(described.Resources, method)
+	}
+	return described, nil
+}
+
+// methods returns the remote and plain methods of the class ref by name; a
+// remote method's name has the remote prefix. The type resolver gives every
+// object type a method table, so a class without one is an internal error.
+func (s *mockScanner) methods(ref model.SymbolRef) (map[string]model.SymbolRef, error) {
+	atom := semtypes.ToObjectAtomicType(s.typeCtx, s.compilerCtx.SymbolType(ref))
+	if atom == nil {
+		return nil, fmt.Errorf("%sthe type of class '%s' is not an object type", internalErrorPrefix, s.symbolKey(ref))
+	}
+	table, ok := s.compilerCtx.ObjectMethodTable(atom)
+	if !ok {
+		return nil, fmt.Errorf("%sclass '%s' has no method table", internalErrorPrefix, s.symbolKey(ref))
+	}
+	return table.Methods, nil
+}
+
+// classResource is a resource method of a class: its accessor and path (its
+// parameters are not read) and its symbol.
+type classResource struct {
+	testplan.ResourceMethod
+	ref model.SymbolRef
+}
+
+// resources returns the resource methods of the class ref. A path is its
+// literal segments, "" for a path parameter.
+func (s *mockScanner) resources(ref model.SymbolRef) ([]classResource, error) {
 	class, ok := s.compilerCtx.GetSymbol(ref).(model.ClassSymbol)
 	if !ok {
-		return described
+		return nil, fmt.Errorf("%s'%s' is not a class", internalErrorPrefix, s.symbolKey(ref))
 	}
+	var resources []classResource
 	for _, resourceRef := range class.ResourceMethods() {
 		resource, ok := s.compilerCtx.GetSymbol(resourceRef).(model.ResourceMethodSymbol)
 		if !ok {
-			continue
+			return nil, fmt.Errorf("%sresource method '%s' of '%s' is not a resource method",
+				internalErrorPrefix, s.compilerCtx.SymbolName(resourceRef), s.symbolKey(ref))
 		}
-		method := testplan.ResourceMethod{Accessor: resource.MethodName(), Params: s.params(resourceRef)}
-		if path := semtypes.ToListAtomicType(s.compilerCtx.GetTypeEnv(), resource.PathListType()); path != nil {
-			for _, seg := range path.InitialMembers() {
-				literal := ""
-				if shape := semtypes.SingleShape(seg); shape.IsPresent() {
-					literal, _ = shape.Get().Value.(string)
-				}
-				method.Path = append(method.Path, literal)
+		path := semtypes.ToListAtomicType(s.compilerCtx.GetTypeEnv(), resource.PathListType())
+		if path == nil {
+			return nil, fmt.Errorf("%sthe path of resource method '%s %s' of '%s' is not a list type",
+				internalErrorPrefix, resource.MethodName(), s.compilerCtx.SymbolName(resourceRef), s.symbolKey(ref))
+		}
+		method := testplan.ResourceMethod{Accessor: resource.MethodName(), RestPath: !semtypes.IsNever(path.Rest())}
+		for i := range path.FixedLength() {
+			literal := ""
+			if shape := semtypes.SingleShape(path.MemberAtInnerVal(i)); shape.IsPresent() {
+				literal, _ = shape.Get().Value.(string)
 			}
-			method.RestPath = !semtypes.IsNever(path.Rest())
+			method.Path = append(method.Path, literal)
 		}
-		described.Resources = append(described.Resources, method)
+		resources = append(resources, classResource{ResourceMethod: method, ref: resourceRef})
 	}
-	return described
+	return resources, nil
 }
 
 // params describes the parameters of the function ref.
@@ -238,7 +286,7 @@ func (s *mockScanner) scanInvocation(inv *ast.BLangInvocation) {
 	target := inv.ArgExprs[0]
 	switch fn {
 	case fnStub, fnHTTPStub, fnMessageStub:
-		s.scanStubTarget(fn, target)
+		s.scanStubTarget(fn, inv)
 	case fnCreated:
 		s.scanCreatedTarget(target)
 	case fnCallsTo:
@@ -252,7 +300,11 @@ func (s *mockScanner) scanInvocation(inv *ast.BLangInvocation) {
 	}
 }
 
-func (s *mockScanner) scanStubTarget(fn string, target ast.BLangExpression) {
+// scanStubTarget records the target of inv, a call of test function fn
+// (test:stub, test:httpStub or test:messageStub), and checks the rules of
+// test:stub and test:httpStub against the target's class.
+func (s *mockScanner) scanStubTarget(fn string, inv *ast.BLangInvocation) {
+	target := inv.ArgExprs[0]
 	if ref, ok := s.classRef(target); ok {
 		key := s.symbolKey(ref)
 		if !s.checkStubKind(fn, target, key) {
@@ -260,6 +312,7 @@ func (s *mockScanner) scanStubTarget(fn string, target ast.BLangExpression) {
 		}
 		s.mock.Classes = appendNew(s.mock.Classes, key)
 		s.addStubbedClass(key, ref)
+		s.checkRules(fn, inv, ref)
 		return
 	}
 	v, ok := s.moduleVariable(target)
@@ -278,6 +331,7 @@ func (s *mockScanner) scanStubTarget(fn string, target ast.BLangExpression) {
 		key := s.symbolKey(newExpr.ClassSymbol)
 		s.stubbedVariableClasses = appendNew(s.stubbedVariableClasses, key)
 		s.addStubbedClass(key, newExpr.ClassSymbol)
+		s.checkRules(fn, inv, newExpr.ClassSymbol)
 	}
 }
 

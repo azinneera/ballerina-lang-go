@@ -26,6 +26,7 @@ import (
 
 	"github.com/ballerina-nutcracker/ballerina/decimal"
 	"github.com/ballerina-nutcracker/ballerina/runtime/extern"
+	"github.com/ballerina-nutcracker/ballerina/testplan"
 	"github.com/ballerina-nutcracker/ballerina/values"
 )
 
@@ -57,19 +58,12 @@ const (
 // its request.
 const methodForward = "forward"
 
-// Fields of test:HttpRule and test:HttpReply that are not in test:StubRule.
-const (
-	ruleHeaders         = "headers"
-	rulePayload         = "payload"
-	ruleStatus          = "status"
-	ruleBody            = "body"
-	ruleResponseHeaders = "responseHeaders"
-	ruleFailure         = "failure"
-	ruleReplies         = "replies"
-	replyHeaders        = "headers"
-	// defaultStatus is the status of a rule that names none.
-	defaultStatus int64 = 200
-)
+// rulePayload is the field of test:HttpRule and test:ClientCall that holds a
+// request's payload.
+const rulePayload = "payload"
+
+// defaultStatus is the status of a rule that names none.
+const defaultStatus int64 = 200
 
 // httpCall is a call on an http:Client stand-in as HTTP rules see it: the
 // request it sends.
@@ -418,10 +412,10 @@ func (v *httpCall) record(ctx *extern.Context) *values.Map {
 		for i, e := range v.query {
 			query[i] = values.MapEntry{Key: e.Key, Value: toAnydata(ctx, e.Value)}
 		}
-		entries = append(entries, values.MapEntry{Key: ruleQuery, Value: newViewMap(query)})
+		entries = append(entries, values.MapEntry{Key: testplan.RuleQuery, Value: newViewMap(query)})
 	}
 	if v.headers.Len() > 0 {
-		entries = append(entries, values.MapEntry{Key: ruleHeaders, Value: v.headers})
+		entries = append(entries, values.MapEntry{Key: testplan.RuleHeaders, Value: v.headers})
 	}
 	if v.hasPayload {
 		entries = append(entries, values.MapEntry{Key: rulePayload, Value: toAnydata(ctx, v.payload)})
@@ -434,7 +428,7 @@ func (v *httpCall) record(ctx *extern.Context) *values.Map {
 // segments as strings, as the request sends them.
 func (v *httpCall) compareRule(c *comparison, rule *values.Map) {
 	var bound []values.MapEntry
-	for _, verb := range accessors {
+	for _, verb := range testplan.RuleAccessors {
 		template, ok := rule.Get(verb)
 		if !ok {
 			continue
@@ -450,14 +444,14 @@ func (v *httpCall) compareRule(c *comparison, rule *values.Map) {
 			c.add(path, c.compact(template), c.compact(pathText(v.path)))
 		}
 	}
-	if want, ok := rule.Get(rulePath); ok {
-		c.compare(newViewMap(bound), want, rootPath+"."+rulePath)
+	if want, ok := rule.Get(testplan.RulePath); ok {
+		c.compare(newViewMap(bound), want, rootPath+"."+testplan.RulePath)
 	}
-	if want, ok := rule.Get(ruleQuery); ok {
-		c.compare(newViewMap(v.query), queryText(want), rootPath+"."+ruleQuery)
+	if want, ok := rule.Get(testplan.RuleQuery); ok {
+		c.compare(newViewMap(v.query), queryText(want), rootPath+"."+testplan.RuleQuery)
 	}
-	if want, ok := rule.Get(ruleHeaders); ok {
-		c.compare(v.headers, want, rootPath+"."+ruleHeaders)
+	if want, ok := rule.Get(testplan.RuleHeaders); ok {
+		c.compare(v.headers, want, rootPath+"."+testplan.RuleHeaders)
 	}
 	if want, ok := rule.Get(rulePayload); ok {
 		c.compare(v.payload, want, rootPath+"."+rulePayload)
@@ -473,22 +467,22 @@ func (m *mocking) answerHTTP(ctx *extern.Context, view *httpCall, call *extern.C
 	n := rule.calls
 	rule.calls++
 	m.mu.Unlock()
-	reply, headersField := rule.spec, ruleResponseHeaders
-	if replies, ok := rule.spec.Get(ruleReplies); ok {
+	reply, headersField := rule.spec, testplan.RuleResponseHeaders
+	if replies, ok := rule.spec.Get(testplan.RuleReplies); ok {
 		list := replies.(*values.List)
 		if list.Len() == 0 {
 			return m.failHTTP(ctx, call, "stub rule "+newRenderer(ctx).literal(rule.spec)+" has no replies")
 		}
-		reply, headersField = list.Get(min(n, list.Len()-1)).(*values.Map), replyHeaders
+		reply, headersField = list.Get(min(n, list.Len()-1)).(*values.Map), testplan.RuleHeaders
 	}
-	if failure, ok := reply.Get(ruleFailure); ok && failure != nil {
+	if failure, ok := reply.Get(testplan.RuleFailure); ok && failure != nil {
 		return values.NewErrorWithMessage(failure.(string)), true
 	}
 	resp := stubResponse{status: defaultStatus, headers: make(map[string][]string)}
-	if s, ok := reply.Get(ruleStatus); ok {
+	if s, ok := reply.Get(testplan.RuleStatus); ok {
 		resp.status = s.(int64)
 	}
-	resp.body, _ = reply.Get(ruleBody)
+	resp.body, _ = reply.Get(testplan.RuleBody)
 	if headers, ok := reply.Get(headersField); ok {
 		mergeHeaders(resp.headers, headers.(*values.Map))
 	}
