@@ -33,14 +33,30 @@ import (
 // second return is false if obj has no such method. Remote methods are not
 // resolved through this entry point; use LookupRemoteMethod for those.
 func LookupObjectMethod(ctx *extern.Context, obj *values.Object, methodName string) (any, bool) {
-	return lookupByMethodName(ctx, obj, methodName)
+	return lookupMethod(ctx, obj, methodName, extern.CallMethod, methodName)
 }
 
 // LookupRemoteMethod resolves the remote method named methodName on obj.
 // The second return is false if obj has no such remote method. Callers pass
 // the declared method name not the mangled method name;
 func LookupRemoteMethod(ctx *extern.Context, obj *values.Object, methodName string) (any, bool) {
-	return lookupByMethodName(ctx, obj, model.RemoteMethodName(methodName))
+	return lookupMethod(ctx, obj, model.RemoteMethodName(methodName), extern.CallRemote, methodName)
+}
+
+// lookupMethod resolves the method methodName (as found in obj's method
+// table). For an object with a stand-in handler the returned handle offers
+// each call to the handler first.
+func lookupMethod(ctx *extern.Context, obj *values.Object, methodName string, kind extern.CallKind, declaredName string) (any, bool) {
+	lookupKey, found := obj.MethodLookupKey(methodName)
+	if !found {
+		return nil, false
+	}
+	handle, ok := lookupByKey(ctx, lookupKey)
+	if !ok || obj.StandIn() == nil {
+		return handle, ok
+	}
+	call := extern.Call{Kind: kind, Name: declaredName, LookupKey: lookupKey}
+	return withStandIn(obj, call, handle.(*InvokableHandle), 1), true
 }
 
 func LookupFunction(env *extern.Env, org, module, name string) (any, bool) {
@@ -64,16 +80,30 @@ func LookupFunction(env *extern.Env, org, module, name string) (any, bool) {
 // each value's shape against the candidate's segment types; the invoked
 // function only receives the computed-segment values plus the rest list,
 // as constructed by buildResourceCallArgs.
+//
+// For an object with a stand-in handler the returned handle offers each call
+// to the handler first.
 func LookupResourceMethod(ctx *extern.Context, obj *values.Object, resourceMethodName string, path []values.BalValue) (any, bool) {
+	handle, lookupKey, ok := resolveResourceMethod(ctx, obj, resourceMethodName, path)
+	if !ok || obj.StandIn() == nil {
+		return handle, ok
+	}
+	call := extern.Call{Kind: extern.CallResource, Accessor: resourceMethodName, Path: path, LookupKey: lookupKey}
+	return withStandIn(obj, call, handle, 0), true
+}
+
+// resolveResourceMethod is LookupResourceMethod without the stand-in
+// handler. It also returns the lookup key of the matched resource function.
+func resolveResourceMethod(ctx *extern.Context, obj *values.Object, resourceMethodName string, path []values.BalValue) (*InvokableHandle, string, bool) {
 	matches := resourceFnCandidates(ctx, obj, resourceMethodName, path)
 	if len(matches) != 1 {
-		return nil, false
+		return nil, "", false
 	}
 	handle, err := newResourceHandle(ctx.Env, obj, matches[0], path)
 	if err != nil {
 		panic(err)
 	}
-	return handle, true
+	return handle, matches[0].FunctionLookupKey, true
 }
 
 // LookupResourceMethodByPath resolves a resource method from a RAW, untyped
@@ -89,6 +119,9 @@ func LookupResourceMethod(ctx *extern.Context, obj *values.Object, resourceMetho
 // expects (a value injected by the caller, such as an http:Request); path
 // parameters are already baked into the returned handle. The third result is
 // false when no candidate matches or when more than one matches (ambiguous).
+//
+// For an object with a stand-in handler the returned handle offers each call
+// to the handler first.
 func LookupResourceMethodByPath(ctx *extern.Context, obj *values.Object, accessor string, segments []string) (any, int, bool) {
 	candidates, ok := obj.ResourceEntries(accessor)
 	if !ok {
@@ -117,7 +150,12 @@ func LookupResourceMethodByPath(ctx *extern.Context, obj *values.Object, accesso
 	if err != nil {
 		panic(err)
 	}
-	return handle, resourceExtraArgCount(ctx, matchEntry), true
+	extraArgs := resourceExtraArgCount(ctx, matchEntry)
+	if obj.StandIn() == nil {
+		return handle, extraArgs, true
+	}
+	call := extern.Call{Kind: extern.CallResource, Accessor: accessor, Path: matchPath, LookupKey: matchEntry.FunctionLookupKey}
+	return withStandIn(obj, call, handle, 0), extraArgs, true
 }
 
 // resourceExtraArgCount returns how many parameters of the resource function

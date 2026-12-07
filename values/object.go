@@ -19,6 +19,7 @@ package values
 import (
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ballerina-nutcracker/ballerina/semtypes"
 )
@@ -30,6 +31,12 @@ type Object struct {
 	rtable      map[string][]ResourceEntry
 	annotations AnnotationValues
 	isReadonly  bool
+	standIn     atomic.Pointer[standInSlot]
+}
+
+// standInSlot boxes the handler installed with SetStandIn.
+type standInSlot struct {
+	handler any
 }
 
 type ResourceEntry struct {
@@ -107,6 +114,29 @@ func (o *Object) AllResourceMethodNames() []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+// SetStandIn installs handler as the object's stand-in handler; nil removes
+// it. The runtime offers every method, resource and start call on the object
+// to the handler before dispatching it. handler must implement
+// extern.StandInHandler; it is typed any only because this package cannot
+// import extern, and the runtime panics on a call if it does not.
+func (o *Object) SetStandIn(handler any) {
+	if handler == nil {
+		o.standIn.Store(nil)
+		return
+	}
+	o.standIn.Store(&standInSlot{handler: handler})
+}
+
+// StandIn returns the handler installed with SetStandIn, or nil when there
+// is none.
+func (o *Object) StandIn() any {
+	slot := o.standIn.Load()
+	if slot == nil {
+		return nil
+	}
+	return slot.handler
 }
 
 func (o *Object) Put(field string, value BalValue) {

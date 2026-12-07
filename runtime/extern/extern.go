@@ -50,6 +50,27 @@ type Env struct {
 	dispatch     DispatchHandles
 	metadata     MetadataHandles
 	nextStrandID atomic.Uint64
+	creationHook atomic.Pointer[ObjectCreationHook]
+}
+
+// SetObjectCreationHook installs hook, called for every object a new
+// expression creates; nil removes it.
+func (e *Env) SetObjectCreationHook(hook ObjectCreationHook) {
+	if hook == nil {
+		e.creationHook.Store(nil)
+		return
+	}
+	e.creationHook.Store(&hook)
+}
+
+// ObjectCreationHook returns the hook installed with SetObjectCreationHook,
+// or nil when there is none.
+func (e *Env) ObjectCreationHook() ObjectCreationHook {
+	hook := e.creationHook.Load()
+	if hook == nil {
+		return nil
+	}
+	return *hook
 }
 
 func InitEnv(pal pal.Platform, tyEnv semtypes.Env, registry any, dispatch DispatchHandles, metadata MetadataHandles) *Env {

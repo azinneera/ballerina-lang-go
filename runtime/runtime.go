@@ -104,7 +104,9 @@ func NewRuntime(platform pal.Platform, tyEnv semtypes.Env) *Runtime {
 		LookupResource:       exec.LookupResourceMethod,
 		LookupResourceByPath: exec.LookupResourceMethodByPath,
 		Invoke:               exec.Invoke,
+		InvokeDirect:         exec.InvokeMethodDirect,
 		Start:                exec.StartMethod,
+		NewObject:            exec.NewObject,
 		LookupFunction: func(cx *extern.Context, org, module, name string) (any, bool) {
 			return exec.LookupFunction(cx.Env, org, module, name)
 		},

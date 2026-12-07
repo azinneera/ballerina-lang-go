@@ -118,15 +118,28 @@ func execNewError(ctx *extern.Context, newError *bir.NewError, frame *Frame) {
 }
 
 func execNewObject(ctx *extern.Context, newObject *bir.NewObject, frame *Frame) {
-	// The method-key and resource tables are identical for every instance of a
-	// class and never mutated after construction, so they are precomputed once
-	// per class and shared by reference (see modules.ClassTemplate). Only the
-	// per-instance field map is allocated here.
 	tmpl := ctx.Env.Registry.(*modules.Registry).GetClassTemplate(newObject.ClassDefRef)
-	fieldValues := make(map[string]values.BalValue, tmpl.FieldCount)
 	objType := newObject.GetLhsOperand().VariableDcl.GetType()
-	obj := values.NewObjectWithReadonly(objType, fieldValues, tmpl.MethodKeys, tmpl.RTable, tmpl.Annotations, tmpl.IsReadonly)
+	obj := newObjectFromTemplate(tmpl, objType)
+	if hook := ctx.Env.ObjectCreationHook(); hook != nil {
+		pos := extern.SourcePos{File: newObject.Pos.FilePath(), Line: newObject.Pos.StartLine(), Column: newObject.Pos.StartColumn()}
+		hook(ctx, obj, newObject.ClassDefRef, pos)
+	}
 	setOperandValue(ctx, newObject.GetLhsOperand(), frame, obj)
+}
+
+// newObjectFromTemplate creates an object of the class tmpl describes. The
+// method-key and resource tables are identical for every instance of a class
+// and never mutated after construction, so they are precomputed once per
+// class and shared by reference (see modules.ClassTemplate). Only the
+// per-instance field map is allocated here.
+// newObjectFromTemplate builds an instance of a class. The method-key and
+// resource tables are identical for every instance of a class and never mutated
+// after construction, so they are precomputed once per class and shared by
+// reference (see modules.ClassTemplate); only the field map is allocated here.
+func newObjectFromTemplate(tmpl *modules.ClassTemplate, objType semtypes.SemType) *values.Object {
+	fieldValues := make(map[string]values.BalValue, tmpl.FieldCount)
+	return values.NewObjectWithReadonly(objType, fieldValues, tmpl.MethodKeys, tmpl.RTable, tmpl.Annotations, tmpl.IsReadonly)
 }
 
 func execArrayStore(ctx *extern.Context, access *bir.FieldAccess, frame *Frame) {

@@ -30,7 +30,7 @@ func execStartAction(ctx *extern.Context, action *bir.StartAction, frame *Frame)
 	if ctx.HoldsLock() {
 		panic(values.NewErrorWithMessage("attempted strand start while holding a lock"))
 	}
-	call := bootstrapCall(ctx, &action.Call, frame)
+	call := bootstrapCall(ctx, &action.Call, action.LhsOp, frame)
 	spawnFrames := snapshotSpawnFrames(ctx.CallStack.(*callStack))
 	spawnFrames[len(spawnFrames)-1].location = action.Pos
 	future := startFuture(ctx, call, spawnFrames, action.IsIsolated, action.LhsOp.VariableDcl.GetType())
@@ -38,7 +38,10 @@ func execStartAction(ctx *extern.Context, action *bir.StartAction, frame *Frame)
 	return action.ThenBB
 }
 
-func bootstrapCall(ctx *extern.Context, call *bir.CallSite, frame *Frame) *bootstrappedCall {
+// bootstrapCall resolves the callee of a start action. For a method or
+// resource call on an object with a stand-in handler, the started strand
+// offers the call to the handler first and the future gets its result.
+func bootstrapCall(ctx *extern.Context, call *bir.CallSite, lhsOp *bir.BIROperand, frame *Frame) *bootstrappedCall {
 	args := extractArgs(ctx, call.Args, frame)
 	var handle *InvokableHandle
 	var err error
@@ -53,14 +56,23 @@ func bootstrapCall(ctx *extern.Context, call *bir.CallSite, frame *Frame) *boots
 			panic(values.NewErrorWithMessage("function not found: " + call.Name.Value()))
 		}
 		handle, err = newLookupKeyHandle(ctx.Env, lookupKey, nil)
+		if err == nil && receiver.StandIn() != nil {
+			_, name := methodCallKind(call.Name.Value())
+			startCall := extern.Call{Kind: extern.CallStart, Name: name, ExpectedType: startedResultType(ctx, lhsOp), LookupKey: lookupKey}
+			handle = withStandIn(receiver, startCall, handle, 1)
+		}
 	case bir.CallKindResource:
 		receiver := getOperandValue(ctx, call.Receiver, frame).(*values.Object)
 		path := extractArgs(ctx, call.PathSegments, frame)
-		impl, ok := LookupResourceMethod(ctx, receiver, call.MethodName, path)
-		if !ok {
+		impl, lookupKey, ok := resolveResourceMethod(ctx, receiver, call.MethodName, path)
+		if receiver.StandIn() != nil {
+			startCall := extern.Call{Kind: extern.CallStart, Accessor: call.MethodName, Path: path, ExpectedType: startedResultType(ctx, lhsOp), LookupKey: lookupKey}
+			handle = withStandIn(receiver, startCall, impl, 0)
+		} else if ok {
+			handle = impl
+		} else {
 			panic(values.NewErrorWithMessage("no matching resource method"))
 		}
-		handle = impl.(*InvokableHandle)
 	case bir.CallKindFunction:
 		handle, err = newLookupKeyHandle(ctx.Env, call.FunctionLookupKey, nil)
 	default:
@@ -231,6 +243,13 @@ func dispatchMethodCall(ctx *extern.Context, callInfo *bir.Call, args []values.B
 	if !found {
 		panic(values.NewErrorWithMessage("function not found: " + callInfo.Name.Value()))
 	}
+	if handler := standInOf(receiver); handler != nil {
+		kind, name := methodCallKind(callInfo.Name.Value())
+		call := extern.Call{Kind: kind, Name: name, Args: args[1:], ExpectedType: resultType(callInfo.LhsOp), LookupKey: lookupKey}
+		if result, handled := handler.Handle(ctx, receiver, &call); handled {
+			return result
+		}
+	}
 	// The same call site can be polymorphic across executions (e.g., iterating over a list
 	// of objects with different concrete types). Cache only when it matches the receiver.
 	if callInfo.CachedMethodLookupKey == lookupKey {
@@ -276,19 +295,32 @@ func lookupAndExecute(ctx *extern.Context, callInfo *bir.Call, args []values.Bal
 func execResourceCall(ctx *extern.Context, instr *bir.ResourceFunctionCall, frame *Frame) *bir.BIRBasicBlock {
 	receiver := getOperandValue(ctx, instr.Receiver, frame).(*values.Object)
 	pathVals := extractArgs(ctx, instr.PathSegments, frame)
-	impl, ok := LookupResourceMethod(ctx, receiver, instr.MethodName, pathVals)
-	if !ok {
-		panic(values.NewErrorWithMessage("no matching resource method"))
-	}
 	argVals := extractArgs(ctx, instr.Args, frame)
-	result, err := Invoke(ctx, impl, argVals)
-	if err != nil {
-		panicWithExternError(err)
-	}
+	result := executeResourceCall(ctx, instr, receiver, pathVals, argVals)
 	if instr.LhsOp != nil {
 		setOperandValue(ctx, instr.LhsOp, frame, result)
 	}
 	return instr.ThenBB
+}
+
+// executeResourceCall offers the call to the receiver's stand-in handler
+// before resolving the resource, so a handler needs no matching resource.
+func executeResourceCall(ctx *extern.Context, instr *bir.ResourceFunctionCall, receiver *values.Object, pathVals, argVals []values.BalValue) values.BalValue {
+	if handler := standInOf(receiver); handler != nil {
+		call := extern.Call{Kind: extern.CallResource, Accessor: instr.MethodName, Path: pathVals, Args: argVals, ExpectedType: resultType(instr.LhsOp)}
+		if result, handled := handler.Handle(ctx, receiver, &call); handled {
+			return result
+		}
+	}
+	impl, _, ok := resolveResourceMethod(ctx, receiver, instr.MethodName, pathVals)
+	if !ok {
+		panic(values.NewErrorWithMessage("no matching resource method"))
+	}
+	result, err := impl.invoke(ctx, argVals)
+	if err != nil {
+		panicWithExternError(err)
+	}
+	return result
 }
 
 func resourceFnCandidates(ctx *extern.Context, receiver *values.Object, methodName string, pathVals []values.BalValue) []*values.ResourceEntry {

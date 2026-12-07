@@ -80,7 +80,9 @@ type DispatchHandles struct {
 	LookupResourceByPath func(*Context, *values.Object, string, []string) (any, int, bool)     // accessor, segments
 	LookupFunction       func(*Context, string, string, string) (any, bool)                    // org, module, name
 	Invoke               func(*Context, any, []values.BalValue) (values.BalValue, error)
+	InvokeDirect         func(*Context, *values.Object, string, []values.BalValue) (values.BalValue, error) // receiver, method name, args
 	Start                func(*Context, any, []values.BalValue) (<-chan values.BalValue, error)
+	NewObject            func(*Context, string, semtypes.SemType) (*values.Object, bool) // class key, object type
 }
 
 // MetadataHandles carry runtime introspection implementations independently
