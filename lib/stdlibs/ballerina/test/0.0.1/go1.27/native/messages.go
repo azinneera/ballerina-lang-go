@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -31,6 +32,7 @@ import (
 	"github.com/ballerina-nutcracker/ballerina/decimal"
 	"github.com/ballerina-nutcracker/ballerina/runtime/extern"
 	"github.com/ballerina-nutcracker/ballerina/semtypes"
+	"github.com/ballerina-nutcracker/ballerina/testplan"
 	"github.com/ballerina-nutcracker/ballerina/values"
 )
 
@@ -71,16 +73,19 @@ func (s *messageStore) add(msg *values.Map) {
 // sent is nil and reply is the client's error.
 type sendFunc func(ctx *extern.Context, store *messageStore, args []values.BalValue) (sent *values.Map, reply values.BalValue)
 
+// replyFunc answers a method of a message-stubbed client that sends
+// nothing; the client's stand-in is s.
+type replyFunc func(s *standIn) values.BalValue
+
 // messageSender is how test:messageStub answers the calls of one sender
-// class: its sending methods, and what its other methods return.
+// class: its sending methods, and its other methods.
 type messageSender struct {
 	sends   map[string]sendFunc
-	replies map[string]values.BalValue
+	replies map[string]replyFunc
 }
 
 // The mqtt:Client methods the message stub answers.
 const (
-	mqttClientClass = "ballerina/mqtt:Client"
 	mqttPublish     = "publish"
 	mqttClose       = "close"
 	mqttDisconnect  = "disconnect"
@@ -109,23 +114,39 @@ const (
 )
 
 // messageSenders are the sender classes test:messageStub supports, by class
-// key.
+// key: those of testplan.MessageSenders.
 var messageSenders = map[string]messageSender{
-	mqttClientClass: {
+	testplan.MQTTClientClass: {
 		sends: map[string]sendFunc{mqttPublish: mqttSend},
-		replies: map[string]values.BalValue{
-			mqttClose:       nil,
-			mqttDisconnect:  nil,
-			mqttReconnect:   nil,
-			mqttIsConnected: true,
+		replies: map[string]replyFunc{
+			mqttClose:       setConnected(false),
+			mqttDisconnect:  setConnected(false),
+			mqttReconnect:   setConnected(true),
+			mqttIsConnected: isConnected,
 		},
 	},
+}
+
+// setConnected answers a method that leaves the client connected or not,
+// returning nil.
+func setConnected(connected bool) replyFunc {
+	return func(s *standIn) values.BalValue {
+		s.disconnected.Store(!connected)
+		return nil
+	}
+}
+
+// isConnected answers whether the client is connected: until a close or
+// disconnect, and again after a reconnect.
+func isConnected(s *standIn) values.BalValue {
+	return !s.disconnected.Load()
 }
 
 // mqttSend reads publish(topic, message) as mqtt:Client sends it
 // (client.go, clientPublish): the QoS is checked first (options.go,
 // parseOutgoingMessage), then the topic (errors.go, validateTopic without
-// wildcards). The reply is a DeliveryToken whose messageId is the packet id:
+// wildcards). An empty responseTopic or correlationData is not sent. The
+// reply is a DeliveryToken whose messageId is the packet id:
 // 0 for QoS 0, otherwise the next id from 1 to 65535.
 func mqttSend(ctx *extern.Context, store *messageStore, args []values.BalValue) (*values.Map, values.BalValue) {
 	topic := args[0].(string)
@@ -145,7 +166,7 @@ func mqttSend(ctx *extern.Context, store *messageStore, args []values.BalValue) 
 		if rt, ok := props.Get(mqttResponseTopic); ok && rt != "" {
 			properties = append(properties, values.MapEntry{Key: mqttResponseTopic, Value: rt})
 		}
-		if cd, ok := props.Get(mqttCorrelationData); ok {
+		if cd, ok := props.Get(mqttCorrelationData); ok && cd.(*values.List).Len() > 0 {
 			properties = append(properties, values.MapEntry{Key: mqttCorrelationData, Value: toAnydata(ctx, cd)})
 		}
 	}
@@ -201,11 +222,12 @@ func messageBodyOf(ctx *extern.Context, payload *values.List) values.BalValue {
 	return text
 }
 
-// answerMessage answers call from the sender's map: a send is recorded in
-// store and gets the client's reply, another method the map covers gets its
-// reply. known is false when the map does not cover the method.
-func (m *mocking) answerMessage(ctx *extern.Context, sender messageSender, store *messageStore, view callShape,
-	call *extern.Call) (result values.BalValue, handled, known bool) {
+// answerMessage answers call on the stand-in s from the sender's map: a send
+// is recorded in store and gets the client's reply, another method the map
+// covers gets its reply. known is false when the map does not cover the
+// method.
+func (m *mocking) answerMessage(ctx *extern.Context, sender messageSender, s *standIn, store *messageStore,
+	view callShape, call *extern.Call) (result values.BalValue, handled, known bool) {
 	if send, ok := sender.sends[call.Name]; ok {
 		sent, reply := send(ctx, store, call.Args)
 		if sent != nil {
@@ -215,7 +237,7 @@ func (m *mocking) answerMessage(ctx *extern.Context, sender messageSender, store
 		return result, handled, true
 	}
 	if reply, ok := sender.replies[call.Name]; ok {
-		result, handled = m.give(ctx, view, call, reply, "message stub reply")
+		result, handled = m.give(ctx, view, call, reply(s), "message stub reply")
 		return result, handled, true
 	}
 	return nil, false, false
@@ -224,15 +246,18 @@ func (m *mocking) answerMessage(ctx *extern.Context, sender messageSender, store
 // messageStub implements addMessageStub(target, store), which
 // test:messageStub calls: from now on, for the scope being run, the target's
 // sends are recorded in store. The compiler plugin rejects a target that is
-// not a supported sender.
-func (m *mocking) messageStub(_ *extern.Context, args []values.BalValue) (values.BalValue, error) {
+// not a supported sender; a second message stub of the target in the same
+// scope fails.
+func (m *mocking) messageStub(ctx *extern.Context, args []values.BalValue) (values.BalValue, error) {
 	target, err := stubbedTarget(args[0], fnMessageStub)
 	if err != nil {
 		return nil, err
 	}
 	store := &messageStore{}
+	if err := m.addStub(ctx.TypeCtx(), &stub{target: target, store: store}); err != nil {
+		return nil, err
+	}
 	args[1].(*values.Object).Put(storeField, store)
-	m.addStub(&stub{target: target, store: store})
 	return nil, nil
 }
 
@@ -252,7 +277,9 @@ func (m *mocking) storedMessages(ctx *extern.Context, args []values.BalValue) (v
 // senderMismatch is the failure of a message stub that covers a stand-in
 // whose class is not a supported sender.
 func senderMismatch(classKey string) string {
-	return "test:messageStub cannot answer calls of " + displayClass(classKey) + "; it answers mqtt:Client calls only"
+	senders := slices.Sorted(maps.Values(testplan.MessageSenders()))
+	return "test:messageStub cannot answer calls of " + displayClass(classKey) + "; it answers " +
+		strings.Join(senders, ", ") + " calls only"
 }
 
 // parseJSON decodes text as the mime module does (json_parse.go, parseJSON):

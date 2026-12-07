@@ -1,0 +1,21 @@
+-- stdout --
+
+Running Tests
+
+	messagestubscopes
+		[pass] everyRowIsRecorded#first
+		[pass] everyRowIsRecorded#second
+		[pass] ownStubRecords
+		[pass] raisesFirstAlert
+		[pass] raisesSecondAlert
+		[pass] realAfterTheScopes
+
+
+		6 passing
+		0 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+-- exitcode --
+0

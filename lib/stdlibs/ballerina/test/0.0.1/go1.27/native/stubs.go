@@ -79,6 +79,23 @@ func (t stubTarget) covers(tc semtypes.Context, obj *values.Object) bool {
 	return semtypes.IsSubtype(tc, obj.Type, t.class)
 }
 
+// same reports whether t and other are the same object or the same class.
+func (t stubTarget) same(tc semtypes.Context, other stubTarget) bool {
+	if t.obj != nil || other.obj != nil {
+		return t.obj == other.obj
+	}
+	return semtypes.IsSameType(tc, t.class, other.class)
+}
+
+// describe shows the target in failure messages: the stand-in's name, or
+// "the class" for a class target, whose name a typedesc does not carry.
+func (t stubTarget) describe() string {
+	if t.obj != nil {
+		return "'" + t.obj.StandIn().(*standIn).name + "'"
+	}
+	return "the class"
+}
+
 // stubKind is the category a stub answers in: the rule record it takes and
 // the shape calls are matched and recorded in.
 type stubKind int
@@ -271,7 +288,7 @@ func (m *mocking) handle(ctx *extern.Context, s *standIn, self *values.Object, c
 		}
 	}
 	if store != nil {
-		if result, handled, known := m.answerMessage(ctx, sender, store, view, call); known {
+		if result, handled, known := m.answerMessage(ctx, sender, s, store, view, call); known {
 			return result, handled
 		}
 		if len(rules) == 0 {
@@ -383,24 +400,22 @@ func (m *mocking) fail(msg string, returned *values.Error) {
 }
 
 // stub implements test:stub(target, rules...).
-func (m *mocking) stub(_ *extern.Context, args []values.BalValue) (values.BalValue, error) {
+func (m *mocking) stub(ctx *extern.Context, args []values.BalValue) (values.BalValue, error) {
 	target, err := stubbedTarget(args[0], fnStub)
 	if err != nil {
 		return nil, err
 	}
-	m.addStub(ruleStub(target, stubGeneric, args[1:]))
-	return nil, nil
+	return nil, m.addStub(ctx.TypeCtx(), ruleStub(target, stubGeneric, args[1:]))
 }
 
 // httpStub implements test:httpStub(target, rules...). The compiler plugin
 // rejects a target that is not an http:Client.
-func (m *mocking) httpStub(_ *extern.Context, args []values.BalValue) (values.BalValue, error) {
+func (m *mocking) httpStub(ctx *extern.Context, args []values.BalValue) (values.BalValue, error) {
 	target, err := stubbedTarget(args[0], fnHTTPStub)
 	if err != nil {
 		return nil, err
 	}
-	m.addStub(ruleStub(target, stubHTTP, args[1:]))
-	return nil, nil
+	return nil, m.addStub(ctx.TypeCtx(), ruleStub(target, stubHTTP, args[1:]))
 }
 
 // kindMismatch is the failure of a stub of the other kind than calls of the
@@ -421,10 +436,18 @@ func ruleStub(target stubTarget, kind stubKind, rules []values.BalValue) *stub {
 	return s
 }
 
-// addStub adds s to the scope being run.
-func (m *mocking) addStub(s *stub) {
+// addStub adds s to the scope being run. A message stub fails when a
+// message stub of the same target is already in that scope: the code has the
+// store that one returned.
+func (m *mocking) addStub(tc semtypes.Context, s *stub) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if s.store != nil && slices.ContainsFunc(m.scopeStubs(), func(other *stub) bool {
+		return other.store != nil && other.target.same(tc, s.target)
+	}) {
+		return fmt.Errorf("%s is already message-stubbed in this scope; use the store returned earlier",
+			s.target.describe())
+	}
 	switch m.level {
 	case levelInit:
 		m.initStubs = append(m.initStubs, s)
@@ -436,6 +459,23 @@ func (m *mocking) addStub(s *stub) {
 		m.testStubs = append(m.testStubs, s)
 	case levelExecution:
 		m.execStubs = append(m.execStubs, s)
+	}
+	return nil
+}
+
+// scopeStubs returns the stubs of the scope being run. m.mu must be held.
+func (m *mocking) scopeStubs() []*stub {
+	switch m.level {
+	case levelInit:
+		return m.initStubs
+	case levelSuite:
+		return m.suiteStubs
+	case levelGroup:
+		return m.groupStubs[m.group]
+	case levelTest:
+		return m.testStubs
+	default:
+		return m.execStubs
 	}
 }
 

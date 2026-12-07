@@ -46,12 +46,6 @@ const (
 	httpClientClass = "ballerina/http:Client"
 )
 
-// messageSenderClasses are the class keys of the senders test:messageStub
-// answers for, as their display names.
-var messageSenderClasses = map[string]string{
-	"ballerina/mqtt:Client": "mqtt:Client",
-}
-
 // mockScanner collects the mocking targets the test files of a module name.
 type mockScanner struct {
 	compilerCtx *context.CompilerContext
@@ -263,11 +257,12 @@ func (s *mockScanner) checkStubKind(fn string, target ast.BLangExpression, key s
 	var hint string
 	switch {
 	case fn == fnMessageStub:
-		if _, ok := messageSenderClasses[key]; ok {
+		senders := testplan.MessageSenders()
+		if _, ok := senders[key]; ok {
 			return true
 		}
 		hint = " is not a message sender; test:messageStub supports " +
-			strings.Join(slices.Sorted(maps.Values(messageSenderClasses)), ", ")
+			strings.Join(slices.Sorted(maps.Values(senders)), ", ")
 	case fn == fnStub && key == httpClientClass:
 		hint = " is an http:Client; use test:httpStub"
 	case fn == fnHTTPStub && key != httpClientClass:

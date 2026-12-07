@@ -59,6 +59,10 @@ type standIn struct {
 	// real init makes on the object pass through.
 	initCtx     atomic.Pointer[extern.Context]
 	initFailure *values.Error
+
+	// disconnected is true once a message stub answered the client's close
+	// or disconnect, until it answers its reconnect.
+	disconnected atomic.Bool
 }
 
 func newStandIn(kind standInKind, m *mocking, classKey, variable string) *standIn {

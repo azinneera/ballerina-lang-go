@@ -171,6 +171,17 @@ const (
 	MockPhaseSuite = "suite"
 )
 
+// MQTTClientClass is the class key of mqtt:Client.
+const MQTTClientClass = "ballerina/mqtt:Client"
+
+// MessageSenders returns the client classes test:messageStub answers the
+// calls of: their display names by class key. The compiler plugin checks
+// message stub targets against it; the mocking natives of ballerina/test
+// answer the calls of each.
+func MessageSenders() map[string]string {
+	return map[string]string{MQTTClientClass: "mqtt:Client"}
+}
+
 // TestPlan holds every @test:* annotated function found in one module.
 type TestPlan struct {
 	Tests        []TestFunction

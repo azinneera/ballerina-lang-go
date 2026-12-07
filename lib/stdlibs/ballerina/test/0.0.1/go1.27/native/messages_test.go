@@ -95,6 +95,14 @@ public function close(mqtt:Client c) returns mqtt:Error? {
     return c->close();
 }
 
+public function disconnect(mqtt:Client c) returns mqtt:Error? {
+    return c->disconnect();
+}
+
+public function reconnect(mqtt:Client c) returns mqtt:Error? {
+    return c->reconnect();
+}
+
 public function subscribe(mqtt:Client c) returns mqtt:Error? {
     return c->subscribe("orders/#");
 }
@@ -103,8 +111,6 @@ public function messages(test:MessageStore store) returns test:Message[] {
     return store.messages();
 }
 `
-
-const mqttClientClass = "ballerina/mqtt:Client"
 
 type messageStubFixture struct {
 	*stubFixture
@@ -133,7 +139,7 @@ func newMessageStubFixture(t *testing.T) *messageStubFixture {
 	}
 	pkgs := projects.NewBallerinaBackend(compilation).BIRPackages()
 	testplan.Store(testplan.ModuleKey{Org: stubOrg, Module: messageStubModule}, &testplan.TestPlan{Mock: testplan.MockPlan{
-		Classes: []string{mqttClientClass, stubOrg + "/" + messageStubModule + ":Svc"},
+		Classes: []string{testplan.MQTTClientClass, stubOrg + "/" + messageStubModule + ":Svc"},
 	}})
 
 	signals := make(chan pal.Signal)
@@ -338,6 +344,112 @@ func TestMessageStubScopes(t *testing.T) {
 	}
 }
 
+// TestMessageStubConnectionState checks that isConnected answers as the
+// client's connection methods leave it: connected at first, not after close
+// or disconnect, and again after reconnect.
+func TestMessageStubConnectionState(t *testing.T) {
+	f := newMessageStubFixture(t)
+	c := f.client(noBroker)
+	f.begin()
+	f.native("messageStub", c)
+	for _, step := range []struct {
+		method string
+		want   bool
+	}{
+		{"", true},
+		{"close", false},
+		{"reconnect", true},
+		{"disconnect", false},
+		{"reconnect", true},
+	} {
+		if step.method != "" {
+			if got := f.call(step.method, c); got != nil {
+				t.Fatalf("%s gave %v, want nil", step.method, got)
+			}
+		}
+		if got := f.call("isConnected", c); got != step.want {
+			t.Fatalf("isConnected %v after %q, want %v", got, step.method, step.want)
+		}
+	}
+	if failures := f.end(); len(failures) != 0 {
+		t.Fatalf("failures %q", failures)
+	}
+}
+
+// messageStubError returns the error a test:messageStub call panics with.
+func (f *messageStubFixture) messageStubError(target values.BalValue) string {
+	f.t.Helper()
+	panicked := panicOf(func() { f.native("messageStub", target) })
+	if panicked == nil {
+		f.t.Fatal("test:messageStub succeeded, want a panic")
+	}
+	return panicked.Message
+}
+
+// TestMessageStubTwiceInScope checks that a second message stub of the same
+// target in the same scope (suite, group, test or execution) fails, while
+// message stubs of the target in different scopes each record the sends made
+// while theirs is the nearest scope.
+func TestMessageStubTwiceInScope(t *testing.T) {
+	f := newMessageStubFixture(t)
+	c := f.client(noBroker)
+	class := f.call("mqttClientClass")
+	const twice = "is already message-stubbed in this scope; use the store returned earlier"
+
+	suite := f.native("messageStub", class)
+	if got := f.messageStubError(class); got != "the class "+twice {
+		t.Fatalf("a second suite message stub of the class failed with %q, want %q", got, twice)
+	}
+	f.native("internalEnterGroup", "g")
+	group := f.native("messageStub", c)
+	if got := f.messageStubError(c); got != "'mqtt:Client' "+twice {
+		t.Fatalf("a second group message stub failed with %q, want %q", got, twice)
+	}
+	f.native("internalBeginTest", "g")
+	f.call("publish", c, "group", bytesOf("1"), int64(1), false)
+	test := f.native("messageStub", c)
+	if got := f.messageStubError(c); !strings.Contains(got, twice) {
+		t.Fatalf("a second test message stub failed with %q, want %q", got, twice)
+	}
+	f.native("internalBeginExecution")
+	first := f.native("messageStub", c)
+	if got := f.messageStubError(c); !strings.Contains(got, twice) {
+		t.Fatalf("a second execution message stub failed with %q, want %q", got, twice)
+	}
+	f.call("publish", c, "first", bytesOf("2"), int64(1), false)
+	if failures := f.take(); len(failures) != 0 {
+		t.Fatalf("failures %q", failures)
+	}
+	f.strings("internalEndExecution")
+	f.native("internalBeginExecution")
+	second := f.native("messageStub", c)
+	f.call("publish", c, "second", bytesOf("3"), int64(1), false)
+	f.strings("internalEndExecution")
+	f.call("publish", c, "test", bytesOf("4"), int64(1), false)
+	if failures := f.end(); len(failures) != 0 {
+		t.Fatalf("failures %q", failures)
+	}
+	f.native("internalEndGroup", "g")
+	f.native("internalEnterPhase", "suite")
+	f.call("publish", c, "suite", bytesOf("5"), int64(1), false)
+
+	for _, tt := range []struct {
+		name  string
+		store values.BalValue
+		topic string
+	}{
+		{"suite", suite, `"suite"`},
+		{"group", group, `"group"`},
+		{"test", test, `"test"`},
+		{"first execution", first, `"first"`},
+		{"second execution", second, `"second"`},
+	} {
+		if got := f.messages(tt.store); len(got) != 1 || !strings.Contains(got[0], tt.topic) {
+			t.Errorf("the %s store holds %q, want the send to %s", tt.name, got, tt.topic)
+		}
+	}
+}
+
 // TestMessageStubOnOtherClass checks the run-time safety net: a message stub
 // whose class target covers a stand-in that is not a supported sender fails
 // the call.
@@ -463,6 +575,9 @@ func TestMessageStubConformance(t *testing.T) {
 		{"numeric text", "publish", []values.BalValue{"sensors/t", bytesOf("21.5"), int64(1), false}},
 		{"bytes, QoS 2", "publish", []values.BalValue{"orders/bin", list(int64(0xff), int64(0x00), int64(0x80)), int64(2), false}},
 		{"properties", "publishWithProperties", []values.BalValue{"orders/rpc", bytesOf(`{"q":1}`), "orders/reply", bytesOf("corr-1")}},
+		{"empty response topic, correlation data", "publishWithProperties", []values.BalValue{"orders/rpc", bytesOf("x"), "", bytesOf("corr-2")}},
+		{"empty correlation data", "publishWithProperties", []values.BalValue{"orders/rpc", bytesOf("y"), "orders/reply", bytesOf("")}},
+		{"invalid UTF-8 text", "publish", []values.BalValue{"orders/text", list(int64('c'), int64('a'), int64('f'), int64(0xe9)), int64(1), false}},
 	}
 	var real []brokerPublish
 	var realResults []values.BalValue
@@ -476,9 +591,11 @@ func TestMessageStubConformance(t *testing.T) {
 			t.Fatalf("%s: the broker received nothing", tc.name)
 		}
 	}
+	longTopic := strings.Repeat("t", 65536)
 	refused := []values.BalValue{
 		f.call("publish", c, "orders/+", bytesOf("x"), int64(1), false),
 		f.call("publish", c, "orders", bytesOf("x"), int64(5), false),
+		f.call("publish", c, longTopic, bytesOf("x"), int64(1), false),
 	}
 	if failures := f.end(); len(failures) != 0 {
 		t.Fatalf("failures with the real client %q", failures)
@@ -493,6 +610,7 @@ func TestMessageStubConformance(t *testing.T) {
 	stubRefused := []values.BalValue{
 		f.call("publish", c, "orders/+", bytesOf("x"), int64(1), false),
 		f.call("publish", c, "orders", bytesOf("x"), int64(5), false),
+		f.call("publish", c, longTopic, bytesOf("x"), int64(1), false),
 	}
 	recorded := f.call("messages", store).(*values.List)
 	if failures := f.end(); len(failures) != 0 {
