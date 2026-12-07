@@ -350,7 +350,6 @@ func initTestModule(rt *runtime.Runtime) {
 	runtime.RegisterExternFunction(rt, orgName, moduleName, "getStringDiff", getStringDiff)
 	runtime.RegisterExternFunction(rt, orgName, moduleName, "getKeysDiff", getKeysDiff)
 	runtime.RegisterExternFunction(rt, orgName, moduleName, "sprintf", sprintf)
-	registerUnimplementedMocking(rt)
 	matchers := &matcherTable{}
 	registerMatching(rt, matchers)
 	registerMocking(rt, matchers)

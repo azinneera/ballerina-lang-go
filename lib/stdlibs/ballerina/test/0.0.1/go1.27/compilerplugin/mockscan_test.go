@@ -231,7 +231,7 @@ func TestScanMocks_InvalidTargets(t *testing.T) {
 			"wrap the call in a function of this module", "uuid:createType4AsString,"},
 		{"test:replaceReturn target 'local' is not a function of module 'mockinvalidtargets'; " +
 			"wrap the call in a function of this module", "local, 2"},
-		{"@test:Replace target 'missing' is not a module-level function or variable of module 'mockinvalidtargets'",
+		{"@test:Replace target 'missing' is not a module-level function of module 'mockinvalidtargets'",
 			`@test:Replace {target: "missing"}`},
 	}
 	diags := compilation.DiagnosticResult().Diagnostics()

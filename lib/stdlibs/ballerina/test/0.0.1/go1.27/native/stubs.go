@@ -134,11 +134,13 @@ func (r *stubRule) next() values.BalValue {
 }
 
 // stub is a stub of target: rules (test:stub, test:httpStub), or a store its
-// sends are recorded in (test:messageStub).
+// sends are recorded in (test:messageStub). A stub with a replacement has no
+// target: it replaces a function of the module under test.
 type stub struct {
-	target stubTarget
-	rules  []*stubRule
-	store  *messageStore
+	target      stubTarget
+	rules       []*stubRule
+	store       *messageStore
+	replacement *replacement
 }
 
 // recordedCall is a call a client stand-in received, in the shape of
@@ -182,14 +184,24 @@ type mocking struct {
 	testStubs    []*stub
 	execStubs    []*stub
 	calls        []recordedCall
-	created      []creation
-	failures     []failure
+	// functionCalls are the calls of replaced functions, for test:calls.
+	functionCalls []functionCall
+	// checked are the replacements internalReplaced found, by strand, for
+	// the internalCallReplacement that follows it.
+	checked  map[uint64]*replacement
+	created  []creation
+	failures []failure
 	// listeners are the listener stand-ins, in the order they were created.
 	listeners []*values.Object
 }
 
 func registerMocking(rt *runtime.Runtime, matchers *matcherTable) {
-	m := &mocking{matchers: matchers, level: levelInit, groupStubs: make(map[string][]*stub)}
+	m := &mocking{
+		matchers:   matchers,
+		level:      levelInit,
+		groupStubs: make(map[string][]*stub),
+		checked:    make(map[uint64]*replacement),
+	}
 	register := func(name string, impl extern.NativeFunc) {
 		runtime.RegisterExternFunction(rt, orgName, moduleName, name, impl)
 	}
@@ -200,6 +212,12 @@ func registerMocking(rt *runtime.Runtime, matchers *matcherTable) {
 	register("recordedCalls", m.recordedCalls)
 	register("constructorArgs", m.constructorArgs)
 	register(fnMockEvent, m.mockEvent)
+	register("replace", m.replace)
+	register("replaceReturn", m.replaceReturn)
+	register("functionCallArgs", m.functionCallArgs)
+	register("functionCallResult", m.functionCallResult)
+	register("internalReplaced", m.replaced)
+	register("internalCallReplacement", m.callReplacement)
 	register("internalActivateMocking", m.activate)
 	register("internalEnterPhase", m.enterPhase)
 	register("internalEnterGroup", m.enterGroup)
@@ -379,14 +397,9 @@ func admitsError(tc semtypes.Context, ty semtypes.SemType) bool {
 func (m *mocking) rulesFor(tc semtypes.Context, obj *values.Object) (rules []*stubRule, store *messageStore, stubbed bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	layers := [][]*stub{m.execStubs, m.testStubs}
-	for _, g := range m.activeGroups {
-		layers = append(layers, m.groupStubs[g])
-	}
-	layers = append(layers, m.suiteStubs, m.initStubs)
-	for _, layer := range layers {
+	for _, layer := range m.layers() {
 		for _, s := range layer {
-			if s.target.covers(tc, obj) {
+			if s.replacement == nil && s.target.covers(tc, obj) {
 				stubbed = true
 				rules = append(rules, s.rules...)
 				if store == nil {
@@ -396,6 +409,17 @@ func (m *mocking) rulesFor(tc semtypes.Context, obj *values.Object) (rules []*st
 		}
 	}
 	return rules, store, stubbed
+}
+
+// layers returns the stubs of the scopes that answer now, nearest first: the
+// execution's, the test's, the active groups', the suite's, then the init
+// stubs. m.mu must be held.
+func (m *mocking) layers() [][]*stub {
+	layers := [][]*stub{m.execStubs, m.testStubs}
+	for _, g := range m.activeGroups {
+		layers = append(layers, m.groupStubs[g])
+	}
+	return append(layers, m.suiteStubs, m.initStubs)
 }
 
 func (m *mocking) record(obj *values.Object, call *values.Map) {
@@ -566,8 +590,9 @@ func (m *mocking) constructorArgs(ctx *extern.Context, args []values.BalValue) (
 }
 
 // activate implements internalActivateMocking(org, module): it reads the
-// module's mocking plan and installs the creation hook that makes the
-// objects it names stand-ins.
+// module's mocking plan, puts the @test:Replace replacements in place for the
+// whole run and installs the creation hook that makes the objects the plan
+// names stand-ins.
 func (m *mocking) activate(ctx *extern.Context, args []values.BalValue) (values.BalValue, error) {
 	key := testplan.ModuleKey{Org: args[0].(string), Module: args[1].(string)}
 	plan, ok := testplan.Load(key)
@@ -576,6 +601,11 @@ func (m *mocking) activate(ctx *extern.Context, args []values.BalValue) (values.
 	}
 	m.mu.Lock()
 	m.plan = plan.Mock
+	for _, r := range plan.Mock.Replacements {
+		if r.Fake != "" {
+			m.suiteStubs = append(m.suiteStubs, &stub{replacement: suiteReplacement(key.Org, key.Module, r)})
+		}
+	}
 	m.mu.Unlock()
 	ctx.Env.SetObjectCreationHook(m.onCreate)
 	return nil, nil
@@ -628,18 +658,19 @@ func (m *mocking) beginTest(_ *extern.Context, args []values.BalValue) (values.B
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.testStubs, m.calls = nil, nil
+	m.testStubs, m.calls, m.functionCalls = nil, nil, nil
 	m.level, m.group, m.activeGroups = levelTest, "", groups
 	return nil, nil
 }
 
-// endTest implements internalEndTest() returns string[]: the unused rules of
-// the test's stubs. The test's stubs and recorded calls are cleared.
+// endTest implements internalEndTest() returns string[]: the unused rules
+// and replacements of the test's stubs. The test's stubs and recorded calls
+// are cleared.
 func (m *mocking) endTest(ctx *extern.Context, _ []values.BalValue) (values.BalValue, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	unused := unusedRules(newRenderer(ctx), m.testStubs)
-	m.testStubs, m.calls = nil, nil
+	m.testStubs, m.calls, m.functionCalls = nil, nil, nil
 	m.level, m.activeGroups = levelSuite, nil
 	return newAnyList(ctx, unused), nil
 }
@@ -649,13 +680,13 @@ func (m *mocking) endTest(ctx *extern.Context, _ []values.BalValue) (values.BalV
 func (m *mocking) beginExecution(_ *extern.Context, _ []values.BalValue) (values.BalValue, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.execStubs, m.calls = nil, nil
+	m.execStubs, m.calls, m.functionCalls = nil, nil, nil
 	m.level = levelExecution
 	return nil, nil
 }
 
 // endExecution implements internalEndExecution() returns string[]: the
-// unused rules of the execution's stubs. They are cleared.
+// unused rules and replacements of the execution's stubs. They are cleared.
 func (m *mocking) endExecution(ctx *extern.Context, _ []values.BalValue) (values.BalValue, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -689,10 +720,14 @@ func (m *mocking) takeFailures(ctx *extern.Context, args []values.BalValue) (val
 }
 
 // unusedRules describes the rules of stubs that answered no call and that no
-// unexpected-call failure showed.
+// unexpected-call failure showed, the replacements that were never called and
+// the test:replaceReturn values that were never returned.
 func unusedRules(r *renderer, stubs []*stub) []values.BalValue {
 	var unused []values.BalValue
 	for _, s := range stubs {
+		if s.replacement != nil {
+			unused = append(unused, s.replacement.unreached()...)
+		}
 		for _, rule := range s.rules {
 			if rule.calls == 0 && !rule.reported {
 				unused = append(unused, "unused stub rule: "+r.literal(rule.spec))

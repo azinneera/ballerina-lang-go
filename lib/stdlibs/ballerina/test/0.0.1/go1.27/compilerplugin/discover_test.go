@@ -38,6 +38,13 @@ import (
 // come from *compilation.DiagnosticResult(), not the load result.
 func loadTestdataProject(t *testing.T, name string) *projects.PackageCompilation {
 	t.Helper()
+	return loadProject(t, name, false)
+}
+
+// loadProject loads and compiles the project, with its test sources unless
+// skipTests, as a production build does.
+func loadProject(t *testing.T, name string, skipTests bool) *projects.PackageCompilation {
+	t.Helper()
 
 	absPath, err := filepath.Abs(filepath.Join("testdata", name))
 	if err != nil {
@@ -53,11 +60,11 @@ func loadTestdataProject(t *testing.T, name string) *projects.PackageCompilation
 		ballerinaEnvPath = filepath.Join(userHome, projects.UserHomeDirName)
 	}
 
-	// SkipTests must be false — the plugin only ever sees @test:* functions
-	// if test sources are actually part of compilation.
+	// SkipTests must be false for the plugin to see @test:* functions: only
+	// then are test sources part of compilation.
 	buildOpts := projects.NewBuildOptionsBuilder().
 		WithOffline(true).
-		WithSkipTests(false).
+		WithSkipTests(skipTests).
 		Build()
 
 	result, err := projects.Load(os.DirFS(absPath), ".", projects.ProjectLoadConfig{

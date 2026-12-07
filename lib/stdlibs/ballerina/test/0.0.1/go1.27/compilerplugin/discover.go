@@ -16,8 +16,9 @@
 
 // Package compilerplugin discovers @test:* annotated functions as a real
 // compiler plugin — the sole producer of a testplan.TestPlan. DiscoverTests
-// discovers and validates only; it stashes the result in testplan's
-// process-local store rather than transforming or returning it.
+// stashes the plan in testplan's process-local store; the only change it
+// makes to the package is the check it inserts into each function a test
+// replaces.
 package compilerplugin
 
 import (
@@ -40,11 +41,15 @@ const (
 // DiscoverTests is the registered compiler plugin entry point (see
 // CompilerPlugin.toml). It discovers every @test:* annotated function in
 // pkg, validates dependsOn references, stashes the result in testplan's
-// store keyed by pkg's module identity, and returns pkg unchanged.
-func DiscoverTests(compilerCtx *context.CompilerContext, _ model.ExportedSymbolSpace, pkg *ast.BLangPackage) (*ast.BLangPackage, error) {
+// store keyed by pkg's module identity, and returns pkg with a replacement
+// check at the top of every function a test replaces. A production build
+// compiles no test files, so it replaces nothing.
+func DiscoverTests(compilerCtx *context.CompilerContext, exported model.ExportedSymbolSpace, pkg *ast.BLangPackage) (*ast.BLangPackage, error) {
 	plan := discover(compilerCtx, pkg)
 	validateDependsOn(compilerCtx, pkg, plan)
-	scanMocks(compilerCtx, pkg, resolveTestAlias(pkg), plan)
+	if err := scanMocks(compilerCtx, exported, pkg, resolveTestAlias(pkg), plan); err != nil {
+		return nil, err
+	}
 	testplan.Store(moduleKey(pkg), plan)
 	return pkg, nil
 }

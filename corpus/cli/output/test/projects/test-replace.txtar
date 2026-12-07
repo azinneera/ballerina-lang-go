@@ -1,0 +1,22 @@
+-- stdout --
+
+Running Tests
+
+	pricing
+		[pass] cartTotalPricesEveryItem
+		[pass] checkoutSendsTheReceipt
+		[pass] convertGivesUpAfterTwoErrors
+		[pass] convertRetriesOnce
+		[pass] memberCheckoutTakesTwentyPercent
+		[pass] promoPricePassesBothCodes
+		[pass] quoteMultipliesTheUnitPrice
+
+
+		7 passing
+		0 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+-- exitcode --
+0

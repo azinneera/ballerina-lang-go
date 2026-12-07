@@ -1,0 +1,41 @@
+-- stdout --
+-- stderr --
+error[SEMANTIC_ERROR]: test:replaceReturn target 'uuid:createType4AsString' is not a function of module 'replaceinvalid'; wrap the call in a function of this module
+  --> tests/main_test.bal:22:24
+   |
+22 |     test:replaceReturn(uuid:createType4AsString, "order-1");
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[SEMANTIC_ERROR]: the type 'function(string) returns string' of the replacement is not a subtype of the type 'function(string) returns decimal' of 'price'
+  --> tests/main_test.bal:28:25
+   |
+28 |     test:replace(price, function(string sku) returns string => sku);
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[SEMANTIC_ERROR]: the replacement of 'price' calls 'price'; a replacement cannot call the function it replaces
+  --> tests/main_test.bal:34:65
+   |
+34 |     test:replace(price, function(string sku) returns decimal => price(sku) + 1d);
+   |                                                                 ^^^^^^^^^^
+
+error[SEMANTIC_ERROR]: value of type 'string' is not compatible with the return type 'decimal|error' of 'fetchRate'
+  --> tests/main_test.bal:40:35
+   |
+40 |     test:replaceReturn(fetchRate, "1.1");
+   |                                   ^^^^^
+
+error[SEMANTIC_ERROR]: @test:Replace target 'sendMail' is not a module-level function of module 'replaceinvalid'
+  --> tests/main_test.bal:50:1
+   |
+50 | @test:Replace {target: "sendMail"}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[SEMANTIC_ERROR]: test:calls target 'stock' is not replaced by any test
+  --> tests/main_test.bal:47:34
+   |
+47 |     test:assertEquals(test:calls(stock).length(), 1);
+   |                                  ^^^^^
+
+ballerina: compilation contains errors
+-- exitcode --
+1

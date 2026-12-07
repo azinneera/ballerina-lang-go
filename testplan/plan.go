@@ -94,7 +94,8 @@ type Replacement struct {
 	// Target is the replaced function's key (org/module:name).
 	Target string
 	// Fake is the name of the @test:Replace function that replaces Target for
-	// the whole run, or "" when Target is replaced per test only.
+	// the whole run, or "" when test:replace or test:replaceReturn calls
+	// replace Target in the scopes they are made in.
 	Fake string
 }
 

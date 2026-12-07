@@ -39,6 +39,7 @@ const (
 	fnMockEvent     = "mockEvent"
 	fnReplace       = "replace"
 	fnReplaceReturn = "replaceReturn"
+	fnCalls         = "calls"
 	annotReplace    = "Replace"
 	fieldTarget     = "target"
 	// httpClientClass is the class key of http:Client, whose calls only
@@ -79,10 +80,21 @@ type mockScanner struct {
 	// eventCallerServices are the services the entries of mock.EventCallers
 	// were read from.
 	eventCallerServices map[testplan.EventCaller]*ast.BLangService
+	// functions are the module-level functions of the module, by symbol.
+	functions map[model.SymbolRef]*ast.BLangFunction
+	// replaced are the functions some test replaces, in the order the tests
+	// name them.
+	replaced []*ast.BLangFunction
+	// callsTargets are the arguments of test:calls, checked once every
+	// replacement is known.
+	callsTargets []ast.BLangExpression
 }
 
-// scanMocks fills plan.Mock from the test functions of pkg.
-func scanMocks(compilerCtx *context.CompilerContext, pkg *ast.BLangPackage, alias string, plan *testplan.TestPlan) {
+// scanMocks fills plan.Mock from the test functions of pkg and inserts the
+// replacement check into each function a test replaces. exported is the
+// symbol space of ballerina/test.
+func scanMocks(compilerCtx *context.CompilerContext, exported model.ExportedSymbolSpace, pkg *ast.BLangPackage,
+	alias string, plan *testplan.TestPlan) error {
 	s := &mockScanner{
 		compilerCtx:    compilerCtx,
 		typeCtx:        semtypes.ContextFrom(compilerCtx.GetTypeEnv()),
@@ -94,9 +106,13 @@ func scanMocks(compilerCtx *context.CompilerContext, pkg *ast.BLangPackage, alia
 		stubbedClasses: make(map[string]model.SymbolRef),
 
 		eventCallerServices: make(map[testplan.EventCaller]*ast.BLangService),
+		functions:           make(map[model.SymbolRef]*ast.BLangFunction, len(pkg.Functions)),
 	}
 	for _, v := range pkg.GlobalVars {
 		s.moduleVars[v.Symbol()] = v
+	}
+	for _, fn := range pkg.Functions {
+		s.functions[fn.Symbol()] = fn
 	}
 	for _, fn := range pkg.Functions {
 		if !fn.IsTestable() {
@@ -110,9 +126,13 @@ func scanMocks(compilerCtx *context.CompilerContext, pkg *ast.BLangPackage, alia
 	for _, target := range s.callsToTargets {
 		s.checkCallsToTarget(target)
 	}
+	for _, target := range s.callsTargets {
+		s.checkCallsTarget(target)
+	}
 	for _, key := range s.stubbedClassOrder {
 		s.mock.ClientMethods = append(s.mock.ClientMethods, s.clientMethods(key, s.stubbedClasses[key]))
 	}
+	return s.insertReplacementChecks(exported)
 }
 
 // addStubbedClass records the class of a stub target.
@@ -226,16 +246,9 @@ func (s *mockScanner) scanInvocation(inv *ast.BLangInvocation) {
 	case fnMockEvent:
 		s.scanMockEvent(inv)
 	case fnReplace, fnReplaceReturn:
-		key, ok := s.ownFunctionKey(target)
-		if !ok {
-			s.compilerCtx.SemanticError(
-				fmt.Sprintf("%s is not a function of module '%s'; wrap the call in a function of this module",
-					targetPhrase(fn, target), s.module.Module),
-				target.GetPosition(),
-			)
-			return
-		}
-		s.addReplacement(testplan.Replacement{Target: key})
+		s.scanReplace(fn, inv)
+	case fnCalls:
+		s.callsTargets = append(s.callsTargets, target)
 	}
 }
 
@@ -690,40 +703,6 @@ func (s *mockScanner) scanCreatedTarget(target ast.BLangExpression) {
 	s.mock.CreatedClasses = appendNew(s.mock.CreatedClasses, s.symbolKey(ref))
 }
 
-// scanReplaceAnnotation records each @test:Replace on fn, whose target must
-// name a module-level function or variable of this module.
-func (s *mockScanner) scanReplaceAnnotation(fn *ast.BLangFunction, fakeName string) {
-	for _, att := range fn.GetAnnotationAttachments() {
-		if !isTestAnnotation(att, s.alias) || identifierValue(att.AnnotationName) != annotReplace {
-			continue
-		}
-		target, ok := stringField(mappingFields(att.Expr), fieldTarget)
-		if !ok {
-			s.compilerCtx.SemanticError("the target of @test:Replace must be a string constant", att.GetPosition())
-			continue
-		}
-		if !s.isModuleMember(target) {
-			s.compilerCtx.SemanticError(
-				fmt.Sprintf("@test:Replace target '%s' is not a module-level function or variable of module '%s'",
-					target, s.module.Module),
-				att.GetPosition(),
-			)
-			continue
-		}
-		s.addReplacement(testplan.Replacement{Target: s.module.Org + "/" + s.module.Module + ":" + target, Fake: fakeName})
-	}
-}
-
-// isModuleMember reports whether name is a function outside the test files,
-// or a variable, at module level.
-func (s *mockScanner) isModuleMember(name string) bool {
-	return slices.ContainsFunc(s.pkg.Functions, func(fn *ast.BLangFunction) bool {
-		return !fn.IsTestable() && identifierValue(fn.Name) == name
-	}) || slices.ContainsFunc(s.pkg.GlobalVars, func(v *ast.BLangVariable) bool {
-		return identifierValue(v.Name) == name
-	})
-}
-
 // classRef returns the class symbol expr refers to.
 func (s *mockScanner) classRef(expr ast.BLangExpression) (model.SymbolRef, bool) {
 	ref, ok := s.referencedSymbol(expr)
@@ -736,20 +715,6 @@ func (s *mockScanner) classRef(expr ast.BLangExpression) (model.SymbolRef, bool)
 // isClass reports whether ref is a class.
 func (s *mockScanner) isClass(ref model.SymbolRef) bool {
 	return s.compilerCtx.SymbolKind(ref) == model.SymbolKindType && s.compilerCtx.SymbolIsClass(ref)
-}
-
-// ownFunctionKey returns the key (org/module:name) of the function of this
-// module expr refers to.
-func (s *mockScanner) ownFunctionKey(expr ast.BLangExpression) (string, bool) {
-	ref, ok := s.referencedSymbol(expr)
-	if !ok || s.compilerCtx.SymbolKind(ref) != model.SymbolKindFunction {
-		return "", false
-	}
-	pkg := s.compilerCtx.SymbolPackage(ref)
-	if pkg.Organization != s.module.Org || pkg.Package != s.module.Module {
-		return "", false
-	}
-	return s.symbolKey(ref), true
 }
 
 // moduleVariable returns the module-level variable expr refers to.
@@ -808,12 +773,6 @@ func (s *mockScanner) reportNotSetByNew(fn string, target ast.BLangExpression, v
 		hint = "test:mockEvent needs a listener set by 'new'"
 	}
 	s.compilerCtx.SemanticError(fmt.Sprintf("'%s' is not set by 'new'; %s", identifierValue(v.Name), hint), target.GetPosition())
-}
-
-func (s *mockScanner) addReplacement(r testplan.Replacement) {
-	if !slices.Contains(s.mock.Replacements, r) {
-		s.mock.Replacements = append(s.mock.Replacements, r)
-	}
 }
 
 // newExpression returns the new expression that initialises v, looking
