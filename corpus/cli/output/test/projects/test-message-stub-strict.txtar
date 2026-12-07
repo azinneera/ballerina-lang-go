@@ -1,0 +1,47 @@
+-- stdout --
+
+Running Tests
+
+	messagestubstrict
+
+	subscribeNeedsStub has failed.
+
+
+	wrongTopic: has failed.
+
+		[pass] subscribeStubbed
+
+		[fail] subscribeNeedsStub:
+
+		    test:messageStub cannot answer mqtt:Client alerts->subscribe("alerts/ack"); use test:stub for mqtt:Client->subscribe
+			
+			
+
+		[fail] wrongTopic:
+
+		    assertion failed: 1 mismatch
+			  $[0].destination  expected "alerts/high"  actual "alert/high"
+			actual:
+			  [
+			    {
+			      "destination": "alert/high",
+			      "body": "A1",
+			      "properties": {
+			        "qos": 1,
+			        "retained": false
+			      }
+			    }
+			  ]
+			
+			
+
+
+		1 passing
+		2 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+ballerina: there are test failures
+-- exitcode --
+1

@@ -1,0 +1,4 @@
+[package]
+org = "testorg"
+name = "messagestubstrict"
+version = "0.1.0"

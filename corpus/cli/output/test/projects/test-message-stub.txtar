@@ -1,0 +1,19 @@
+-- stdout --
+
+Running Tests
+
+	messagestub
+		[pass] publishesAcceptedOrder
+		[pass] raisesLargeOrder
+		[pass] rejectsInvalidOrder
+		[pass] sendsAreCalls
+
+
+		4 passing
+		0 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+-- exitcode --
+0
