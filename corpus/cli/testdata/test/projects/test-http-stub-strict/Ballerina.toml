@@ -1,0 +1,4 @@
+[package]
+org = "testorg"
+name = "httpstubstrict"
+version = "0.1.0"

@@ -1,0 +1,22 @@
+-- stdout --
+
+Running Tests
+
+	httpstub
+		[pass] airlineOutageIsBadGateway
+		[pass] cancellationPostsTheReason
+		[pass] journeysAskTheAirlineByBookingAndName
+		[pass] journeysTheCodeCannotReadAreAnError
+		[pass] seatMapIsRetriedOnceAfterAnOutage
+		[pass] unknownBookingIsNotFound
+		[pass] unstubbedClientCallsTheRealAirline
+
+
+		7 passing
+		0 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+-- exitcode --
+0

@@ -1,0 +1,36 @@
+-- stdout --
+
+Running Tests
+
+	httpstubstrict
+
+	unexpectedPath has failed.
+
+
+	unusedRule has failed.
+
+
+		[fail] unexpectedPath:
+
+		    unexpected call: http:Client rates->get /rates/usd
+			nearest rule: {get: "/rates/USD", body: {rate: 1.0}}
+			  $.get  expected "/rates/USD"  actual "/rates/usd"
+			
+			
+
+		[fail] unusedRule:
+
+		    unused stub rule: {post: "/rates", status: 201}
+			
+			
+
+
+		0 passing
+		2 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+ballerina: there are test failures
+-- exitcode --
+1

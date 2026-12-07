@@ -1,0 +1,4 @@
+[package]
+org = "testorg"
+name = "httpstub"
+version = "0.1.0"
