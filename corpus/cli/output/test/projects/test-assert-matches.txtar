@@ -1,0 +1,71 @@
+-- stdout --
+
+Running Tests
+
+	assertmatches
+
+	errorMismatch: has failed.
+
+
+	errorTypeMismatch: has failed.
+
+
+	ofTypeDoesNotConvert: has failed.
+
+
+	orderMismatch: has failed.
+
+		[pass] orderMatches
+		[pass] rejectsZeroQty
+
+		[fail] errorMismatch:
+
+		    expected error message containing "negative", actual "qty must be positive"
+			
+			
+
+		[fail] errorTypeMismatch:
+
+		    expected an error of type 'error<error>', actual 'error'
+			
+			
+
+		[fail] ofTypeDoesNotConvert:
+
+		    assertion failed: 1 mismatch
+			  $  expected a value of type {| total: decimal, never... |}  actual {"total":2}
+			actual:
+			  {
+			    "total": 2
+			  }
+			
+			
+
+		[fail] orderMismatch:
+
+		    assertion failed: 3 mismatches
+			  $.item   expected "book"       actual "pen"
+			  $.total  expected 5            actual 6d
+			  $.tags   expected a list of 3  actual ["new","pen"]
+			actual:
+			  {
+			    "item": "pen",
+			    "total": 6d,
+			    "tags": [
+			      "new",
+			      "pen"
+			    ]
+			  }
+			
+			
+
+
+		2 passing
+		4 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+ballerina: there are test failures
+-- exitcode --
+1

@@ -1,0 +1,72 @@
+-- stdout --
+
+Running Tests
+
+	assertmatchesresponse
+
+	nestedResponse: has failed.
+
+
+	statusMismatch: has failed.
+
+		[pass] emptyBodyIsNil
+		[pass] notFoundView
+
+		[fail] nestedResponse:
+
+		    assertion failed: 1 mismatch
+			  $.response.status  expected 200  actual 404
+			actual:
+			  {
+			    "id": "o-2",
+			    "response": {
+			      "status": 404,
+			      "headers": {
+			        "x-order-id": "o-2",
+			        "cache-control": [
+			          "no-store",
+			          "private"
+			        ],
+			        "content-type": "application/json"
+			      },
+			      "body": {
+			        "message": "order o-2 not found"
+			      }
+			    }
+			  }
+			
+			
+
+		[fail] statusMismatch:
+
+		    assertion failed: 2 mismatches
+			  $.status        expected 200   actual 404
+			  $.body.message  expected "ok"  actual "order o-1 not found"
+			actual:
+			  {
+			    "status": 404,
+			    "headers": {
+			      "x-order-id": "o-1",
+			      "cache-control": [
+			        "no-store",
+			        "private"
+			      ],
+			      "content-type": "application/json"
+			    },
+			    "body": {
+			      "message": "order o-1 not found"
+			    }
+			  }
+			
+			
+
+
+		2 passing
+		2 failing
+		0 skipped
+
+		Test execution time : <DURATION>s
+-- stderr --
+ballerina: there are test failures
+-- exitcode --
+1
