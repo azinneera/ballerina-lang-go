@@ -153,6 +153,9 @@ public isolated function callsTo(ClientTarget target) returns ClientCall[] {
 isolated function recordedCalls(ClientTarget target) returns anydata = external;
 
 # Constructor arguments of `target` (one list per instance, for a class): how the code configured it.
+# Instances created at start-up count in every test; those created during a test count in that
+# test execution only (in all its executions when created in `beforeAll`), and those created in
+# a group or suite hook while the hook's stubs last.
 #
 # + target - A module-level client variable set by `new`, or a client class
 # + return - The arguments of each instance

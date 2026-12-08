@@ -458,6 +458,78 @@ func TestStubScopes(t *testing.T) {
 	f.end()
 }
 
+// TestCreatedScopes checks that test:created counts the clients created at
+// start-up and in the suite's hooks in every test, and a client created in a
+// scope that has ended in none: a test execution's clients count in that
+// execution, beforeAll's in all the test's executions, and a group hook's in
+// the group's tests until the group ends.
+func TestCreatedScopes(t *testing.T) {
+	f := newStubFixture(t)
+	svc := f.call("svcClass")
+	created := func() string {
+		t.Helper()
+		lists := f.native("constructorArgs", svc).(*values.List)
+		names := make([]string, lists.Len())
+		for i := range lists.Len() {
+			names[i] = lists.Get(i).(*values.List).Get(0).(string)
+		}
+		return strings.Join(names, ",")
+	}
+	check := func(when, want string) {
+		t.Helper()
+		if got := created(); got != want {
+			t.Fatalf("%s: created %q, want %q", when, got, want)
+		}
+	}
+	newSvc := func(name string) {
+		t.Helper()
+		f.call("newSvc", name)
+	}
+	end := func() {
+		t.Helper()
+		if failures := f.end(); len(failures) != 0 {
+			t.Fatalf("failures %v", failures)
+		}
+	}
+
+	check("start-up", "primary")
+	f.begin()
+	newSvc("a")
+	check("test A", "primary,a")
+	end()
+	f.begin()
+	check("test B after test A created a client", "primary")
+	end()
+
+	f.native("internalBeginTest")
+	newSvc("all")
+	f.native("internalBeginExecution")
+	newSvc("row1")
+	check("first row", "primary,all,row1")
+	f.strings("internalEndExecution")
+	f.native("internalBeginExecution")
+	check("second row", "primary,all")
+	end()
+	f.begin()
+	check("the test after the one with beforeAll", "primary")
+	end()
+
+	newSvc("suite")
+	f.native("internalEnterGroup", "g")
+	newSvc("group")
+	f.native("internalEnterPhase", "suite")
+	f.begin("g")
+	check("a test of the group", "primary,suite,group")
+	end()
+	f.begin("other")
+	check("a test of another group", "primary,suite")
+	end()
+	f.native("internalEndGroup", "g")
+	f.begin("g")
+	check("after the group ended", "primary,suite")
+	end()
+}
+
 // TestStubUnusedTestRule checks that an unused rule set at test level (in
 // beforeAll) is reported when the test ends, not when an execution ends.
 func TestStubUnusedTestRule(t *testing.T) {

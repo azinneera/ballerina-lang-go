@@ -137,10 +137,15 @@ type recordedCall struct {
 	call *values.Map
 }
 
-// creation is the constructor arguments of an object, as new passed them.
+// creation is the constructor arguments of an object, as new passed them,
+// and the scope it was created in: like a recorded call, a creation counts
+// only while that scope lasts.
 type creation struct {
 	obj  *values.Object
 	args []values.BalValue
+	// level and group are the scope; group is set at levelGroup.
+	level level
+	group string
 }
 
 // failure is a mocking failure the runner has not taken yet.
@@ -248,7 +253,20 @@ func (m *mocking) onCreate(_ *extern.Context, obj *values.Object, classKey strin
 func (m *mocking) recordCreated(obj *values.Object, args []values.BalValue) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.created = append(m.created, creation{obj: obj, args: slices.Clone(args)})
+	m.created = append(m.created, creation{obj: obj, args: slices.Clone(args), level: m.level, group: m.group})
+}
+
+// dropCreated removes the creations of the levels given, which have ended.
+// m.mu must be held.
+func (m *mocking) dropCreated(levels ...level) {
+	m.created = slices.DeleteFunc(m.created, func(c creation) bool { return slices.Contains(levels, c.level) })
+}
+
+// createdNow reports whether c counts now: a group's creations count only
+// for the group's hooks and tests; the creations of the other scopes are
+// dropped when their scope ends. m.mu must be held.
+func (m *mocking) createdNow(c creation) bool {
+	return c.level != levelGroup || slices.Contains(m.activeGroups, c.group)
 }
 
 // handle answers a call on a client or caller stand-in other than init. When
@@ -550,7 +568,8 @@ func (m *mocking) recordedCalls(ctx *extern.Context, args []values.BalValue) (va
 }
 
 // constructorArgs returns the constructor arguments of the target, one list
-// per instance, for test:created.
+// per instance created at start-up or in a scope that lasts now, for
+// test:created.
 func (m *mocking) constructorArgs(ctx *extern.Context, args []values.BalValue) (values.BalValue, error) {
 	tc := ctx.TypeCtx()
 	var target stubTarget
@@ -566,7 +585,7 @@ func (m *mocking) constructorArgs(ctx *extern.Context, args []values.BalValue) (
 	defer m.mu.Unlock()
 	var lists []values.BalValue
 	for _, c := range m.created {
-		if target.covers(tc, c.obj) {
+		if m.createdNow(c) && target.covers(tc, c.obj) {
 			lists = append(lists, anydataList(ctx, c.args))
 		}
 	}
@@ -631,13 +650,15 @@ func (m *mocking) enterGroup(_ *extern.Context, args []values.BalValue) (values.
 func (m *mocking) endGroup(_ *extern.Context, args []values.BalValue) (values.BalValue, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.groupStubs, args[0].(string))
+	group := args[0].(string)
+	delete(m.groupStubs, group)
+	m.created = slices.DeleteFunc(m.created, func(c creation) bool { return c.level == levelGroup && c.group == group })
 	m.level, m.group, m.activeGroups = levelSuite, "", nil
 	return nil, nil
 }
 
 // beginTest implements internalBeginTest(groups...): a test of these groups
-// starts with no test stubs or recorded calls.
+// starts with no test stubs, recorded calls or creations of an earlier test.
 func (m *mocking) beginTest(_ *extern.Context, args []values.BalValue) (values.BalValue, error) {
 	groups := make([]string, len(args))
 	for i, g := range args {
@@ -646,28 +667,32 @@ func (m *mocking) beginTest(_ *extern.Context, args []values.BalValue) (values.B
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.testStubs, m.calls, m.functionCalls = nil, nil, nil
+	m.dropCreated(levelTest, levelExecution)
 	m.level, m.group, m.activeGroups = levelTest, "", groups
 	return nil, nil
 }
 
 // endTest implements internalEndTest() returns string[]: the unused rules
-// and replacements of the test's stubs. The test's stubs and recorded calls
-// are cleared.
+// and replacements of the test's stubs. The test's stubs, recorded calls and
+// creations are cleared.
 func (m *mocking) endTest(ctx *extern.Context, _ []values.BalValue) (values.BalValue, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	unused := unusedRules(newRenderer(ctx), m.testStubs)
 	m.testStubs, m.calls, m.functionCalls = nil, nil, nil
+	m.dropCreated(levelTest, levelExecution)
 	m.level, m.activeGroups = levelSuite, nil
 	return newAnyList(ctx, unused), nil
 }
 
 // beginExecution implements internalBeginExecution(): one execution of the
-// running test starts with no execution stubs or recorded calls.
+// running test starts with no execution stubs, recorded calls or creations
+// of an earlier execution.
 func (m *mocking) beginExecution(_ *extern.Context, _ []values.BalValue) (values.BalValue, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.execStubs, m.calls, m.functionCalls = nil, nil, nil
+	m.dropCreated(levelExecution)
 	m.level = levelExecution
 	return nil, nil
 }

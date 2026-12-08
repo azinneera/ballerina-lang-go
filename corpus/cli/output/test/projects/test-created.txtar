@@ -5,9 +5,10 @@ Running Tests
 	created
 		[pass] backupRatesWaitLonger
 		[pass] configuresRates
+		[pass] laterTestSeesStartUpClientsOnly
 
 
-		2 passing
+		3 passing
 		0 failing
 		0 skipped
 

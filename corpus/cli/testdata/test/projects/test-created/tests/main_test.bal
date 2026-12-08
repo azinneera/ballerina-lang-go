@@ -32,3 +32,9 @@ function backupRatesWaitLonger() returns error? {
         ["https://eu.backup.example.com", {timeout: 30}]
     ]);
 }
+
+@test:Config
+function laterTestSeesStartUpClientsOnly() {
+    // The backup client backupRatesWaitLonger created is not counted here.
+    test:assertMatches(test:created(http:Client), [["https://rates.example.com", {timeout: 5}]]);
+}
