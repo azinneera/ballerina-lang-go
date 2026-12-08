@@ -35,7 +35,7 @@ type standInKind int
 
 const (
 	// standInClient answers from the stubs that cover it, and otherwise runs
-	// its real init once and passes the call through.
+	// its real init once for the whole run and passes the call through.
 	standInClient standInKind = iota
 	// standInRecorder records the constructor arguments, then removes
 	// itself so the object is real.
@@ -132,8 +132,18 @@ func (s *standIn) Handle(ctx *extern.Context, self *values.Object, call *extern.
 
 // realInit runs the object's real init once, with the saved constructor
 // arguments, and returns its error, if any: the error it returned or the
-// value it panicked with. Every call, the first included, gets the same
-// error.
+// value it panicked with.
+//
+// The object is module state, so the real init runs once for the whole run,
+// not once per test: the test that first calls the object unstubbed runs it,
+// and later tests find the object real. A failing real init is remembered
+// too: every later unstubbed call, in any test, gets the same error, and the
+// init is not tried again.
+//
+// Calls the real init makes on the object from its own strand pass through
+// to the real methods. Calls on the object from strands the real init starts
+// are not told apart from the code's calls: a stub in place answers them,
+// and without one they wait for the real init to end.
 func (s *standIn) realInit(ctx *extern.Context, self *values.Object) *values.Error {
 	s.initOnce.Do(func() {
 		s.initCtx.Store(ctx)

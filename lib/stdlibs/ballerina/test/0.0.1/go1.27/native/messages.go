@@ -233,11 +233,11 @@ func (m *mocking) answerMessage(ctx *extern.Context, sender messageSender, s *st
 		if sent != nil {
 			store.add(sent)
 		}
-		result, handled = m.give(ctx, view, call, reply, "message stub reply")
+		result, handled = m.give(ctx, view, call, reply, apiName(fnMessageStub)+" reply")
 		return result, handled, true
 	}
 	if reply, ok := sender.replies[call.Name]; ok {
-		result, handled = m.give(ctx, view, call, reply(s), "message stub reply")
+		result, handled = m.give(ctx, view, call, reply(s), apiName(fnMessageStub)+" reply")
 		return result, handled, true
 	}
 	return nil, false, false
@@ -254,7 +254,7 @@ func (m *mocking) messageStub(ctx *extern.Context, args []values.BalValue) (valu
 		return nil, err
 	}
 	store := &messageStore{}
-	if err := m.addStub(ctx.TypeCtx(), &stub{target: target, store: store}); err != nil {
+	if err := m.addStub(ctx.TypeCtx(), apiName(fnMessageStub), &stub{target: target, store: store}); err != nil {
 		return nil, err
 	}
 	args[1].(*values.Object).Put(storeField, store)
@@ -278,7 +278,7 @@ func (m *mocking) storedMessages(ctx *extern.Context, args []values.BalValue) (v
 // whose class is not a supported sender.
 func senderMismatch(classKey string) string {
 	senders := slices.Sorted(maps.Values(testplan.MessageSenders()))
-	return "test:messageStub cannot answer calls of " + displayClass(classKey) + "; it answers " +
+	return apiName(fnMessageStub) + " cannot answer calls of '" + displayClass(classKey) + "'; it answers " +
 		strings.Join(senders, ", ") + " calls only"
 }
 

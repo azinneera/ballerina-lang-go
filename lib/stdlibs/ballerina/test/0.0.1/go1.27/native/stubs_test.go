@@ -379,7 +379,7 @@ func TestStubStrictness(t *testing.T) {
 			t.Errorf("unexpected-call failure %q lacks %q", unexpected, want)
 		}
 	}
-	if want := `unused stub rule: {call: "count", result: 2}`; failures[1] != want {
+	if want := `unused test:stub rule: {call: "count", result: 2}`; failures[1] != want {
 		t.Errorf("failure %q, want %q", failures[1], want)
 	}
 }
@@ -541,7 +541,7 @@ func TestStubUnusedTestRule(t *testing.T) {
 	if failures := f.strings("internalEndExecution"); len(failures) != 0 {
 		t.Fatalf("execution failures %v, want none", failures)
 	}
-	if failures := f.strings("internalEndTest"); len(failures) != 1 || failures[0] != `unused stub rule: {call: "count", result: 2}` {
+	if failures := f.strings("internalEndTest"); len(failures) != 1 || failures[0] != `unused test:stub rule: {call: "count", result: 2}` {
 		t.Fatalf("test failures %q, want the unused rule", failures)
 	}
 }
@@ -570,6 +570,28 @@ func TestStubFailureOutsideTest(t *testing.T) {
 	failures := f.strings("internalTakeFailures", second)
 	if len(failures) != 1 || !strings.HasPrefix(failures[0], "nearest rule: ") {
 		t.Fatalf("failures %q, want only the lines after the error's message", failures)
+	}
+}
+
+// TestStubDuringStartUp checks that a stub set during module initialisation
+// (from a test-file variable initialiser) fails with a message saying where
+// stubs are set, and is not kept.
+func TestStubDuringStartUp(t *testing.T) {
+	f := newStubFixture(t)
+	primary := f.call("primarySvc")
+	f.native("internalEnterPhase", "start-up")
+	_, err := f.invoke("ballerina", "test", "stub", primary, rule(field("call", "count"), field("result", int64(2))))
+	want := "test:stub cannot be called during module initialisation; stubs are set in test functions and hooks"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+	f.native("internalEnterPhase", "suite")
+	f.begin()
+	if got := f.call("count", primary); got != int64(1) {
+		t.Fatalf("got %v, want the real answer: the start-up stub must not be kept", got)
+	}
+	if failures := f.end(); len(failures) != 0 {
+		t.Fatalf("failures %v", failures)
 	}
 }
 

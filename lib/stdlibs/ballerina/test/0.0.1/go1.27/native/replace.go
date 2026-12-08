@@ -64,12 +64,11 @@ func (r *replacement) describe() string {
 // for further calls is fine).
 func (r *replacement) unreached() []values.BalValue {
 	if r.calls == 0 {
-		return []values.BalValue{"unused replacement: " + r.describe()}
+		return []values.BalValue{r.describe() + " was never called"}
 	}
-	_, name, _ := strings.Cut(r.key, ":")
 	var lines []values.BalValue
 	for i := r.calls; i < len(r.results); i++ {
-		lines = append(lines, fmt.Sprintf("%s value %d of '%s' was never returned", r.by, i+1, name))
+		lines = append(lines, fmt.Sprintf("%s value %d was never returned", r.describe(), i+1))
 	}
 	return lines
 }
@@ -86,7 +85,7 @@ type functionCall struct {
 // replace implements test:replace(original, replacement).
 func (m *mocking) replace(ctx *extern.Context, args []values.BalValue) (values.BalValue, error) {
 	fake := args[1].(*values.Function)
-	return nil, m.addStub(ctx.TypeCtx(), &stub{replacement: &replacement{
+	return nil, m.addStub(ctx.TypeCtx(), fnReplace, &stub{replacement: &replacement{
 		key: args[0].(*values.Function).LookupKey,
 		by:  fnReplace,
 		invoke: func(ctx *extern.Context, callArgs []values.BalValue) (values.BalValue, error) {
@@ -98,9 +97,9 @@ func (m *mocking) replace(ctx *extern.Context, args []values.BalValue) (values.B
 // replaceReturn implements test:replaceReturn(original, values...).
 func (m *mocking) replaceReturn(ctx *extern.Context, args []values.BalValue) (values.BalValue, error) {
 	if len(args) < 2 {
-		return nil, errors.New("test:replaceReturn needs at least one value")
+		return nil, errors.New(fnReplaceReturn + " needs at least one value")
 	}
-	return nil, m.addStub(ctx.TypeCtx(), &stub{replacement: &replacement{
+	return nil, m.addStub(ctx.TypeCtx(), fnReplaceReturn, &stub{replacement: &replacement{
 		key:     args[0].(*values.Function).LookupKey,
 		by:      fnReplaceReturn,
 		results: slices.Clone(args[1:]),
@@ -125,8 +124,8 @@ func suiteReplacement(org, module string, r testplan.Replacement) *replacement {
 }
 
 // replacementFor returns the nearest replacement of the function key: of the
-// execution, the test, the active groups, the suite, then module
-// initialisation; the latest in a scope first. It returns nil when none
+// execution, the test, the active groups, then the suite (which holds the
+// @test:Replace fakes); the latest in a scope first. It returns nil when none
 // replaces it. m.mu must be held.
 func (m *mocking) replacementFor(key string) *replacement {
 	for _, layer := range m.layers() {
@@ -167,7 +166,7 @@ func (m *mocking) callReplacement(ctx *extern.Context, args []values.BalValue) (
 	delete(m.checked, ctx.StrandID)
 	if !ok {
 		m.mu.Unlock()
-		return nil, fmt.Errorf("call of the replacement of %s without a check before it", key)
+		return nil, fmt.Errorf("call of the replacement of '%s' without a check before it", key)
 	}
 	r.calls++
 	call := r.calls
@@ -277,11 +276,11 @@ func functionSignature(ctx *extern.Context, key string) (extern.FunctionSignatur
 	module, name, _ := strings.Cut(rest, ":")
 	fn, ok := ctx.LookupFunction(org, module, name)
 	if !ok {
-		return extern.FunctionSignature{}, fmt.Errorf("function %s not found", key)
+		return extern.FunctionSignature{}, fmt.Errorf("function '%s' not found", key)
 	}
 	sig, ok := ctx.FunctionSignature(fn)
 	if !ok {
-		return extern.FunctionSignature{}, fmt.Errorf("function %s has no signature", key)
+		return extern.FunctionSignature{}, fmt.Errorf("function '%s' has no signature", key)
 	}
 	return sig, nil
 }

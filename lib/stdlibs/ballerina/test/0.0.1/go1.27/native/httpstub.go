@@ -133,7 +133,7 @@ func newHTTPCall(ctx *extern.Context, s *standIn, call *extern.Call) (*httpCall,
 			}
 			v.targetType = targetType
 		default:
-			return nil, fmt.Errorf("test:httpStub does not know parameter '%s' of http:Client", arg.param.Name)
+			return nil, fmt.Errorf("%s does not know parameter '%s' of '%s'", apiName(fnHTTPStub), arg.param.Name, displayClass(httpClientClass))
 		}
 	}
 	if call.Name == methodForward {
@@ -467,7 +467,7 @@ func (m *mocking) answerHTTP(ctx *extern.Context, view *httpCall, call *extern.C
 	if replies, ok := rule.spec.Get(testplan.RuleReplies); ok {
 		list := replies.(*values.List)
 		if list.Len() == 0 {
-			return m.failHTTP(ctx, call, "stub rule "+newRenderer(ctx).literal(rule.spec)+" has no replies")
+			return m.failHTTP(ctx, call, apiName(fnHTTPStub)+" rule has no replies: "+newRenderer(ctx).literal(rule.spec))
 		}
 		reply, headersField = list.Get(min(n, list.Len()-1)).(*values.Map), testplan.RuleHeaders
 	}
@@ -484,7 +484,7 @@ func (m *mocking) answerHTTP(ctx *extern.Context, view *httpCall, call *extern.C
 	}
 	result, err := m.clientResult(ctx, resp, view.targetType, call.ExpectedType)
 	if err != nil {
-		return m.failHTTP(ctx, call, fmt.Sprintf("stub reply for %s cannot be given: %s", view.describe(newRenderer(ctx)), err))
+		return m.failHTTP(ctx, call, fmt.Sprintf("%s reply for '%s' cannot be given: %s", apiName(fnHTTPStub), view.describe(newRenderer(ctx)), err))
 	}
 	return result, true
 }

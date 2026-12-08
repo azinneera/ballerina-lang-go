@@ -121,7 +121,7 @@ func TestRun_MockingHookFailures(t *testing.T) {
 	wantStatus(t, byName, "keepsResultAfterAll", testrunner.Pass)
 	wantStatus(t, byName, "inGroupThree", testrunner.Skip)
 	unused := wantStatus(t, byName, "unusedBeforeAllRule", testrunner.Fail)
-	if want := `unused stub rule: {call: "lookup", args: ["nobody"], result: "x"}`; unused.Message != want {
+	if want := `unused test:stub rule: {call: "lookup", args: ["nobody"], result: "x"}`; unused.Message != want {
 		t.Errorf("unusedBeforeAllRule: got %q, want %q", unused.Message, want)
 	}
 
@@ -239,15 +239,31 @@ func TestRun_UnselectedRowsRunNoHooks(t *testing.T) {
 	}
 }
 
-// TestInitRootPackage_UnexpectedCallStopsTheRun checks that a call no stub
-// answers during module start-up stops the run with a message naming it.
-func TestInitRootPackage_UnexpectedCallStopsTheRun(t *testing.T) {
+// TestInitRootPackage_StubDuringStartUpStopsTheRun checks that a stub set
+// during module start-up, from a test-file variable initialiser, stops the run
+// with a message saying where stubs are set.
+func TestInitRootPackage_StubDuringStartUpStopsTheRun(t *testing.T) {
 	t.Parallel()
 	_, _, err := compileAndInit(t, "mockstartup", true)
 	if err == nil {
+		t.Fatal("initialisation succeeded, want it to stop on the stub")
+	}
+	want := "test:stub cannot be called during module initialisation; stubs are set in test functions and hooks"
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("got %q, want it to contain %q", err.Error(), want)
+	}
+}
+
+// TestInitRootPackage_UnexpectedCallStopsTheRun checks that a call a
+// stand-in does not answer during module start-up stops the run with a
+// message naming it.
+func TestInitRootPackage_UnexpectedCallStopsTheRun(t *testing.T) {
+	t.Parallel()
+	_, _, err := compileAndInit(t, "mockstartupcall", true)
+	if err == nil {
 		t.Fatal("initialisation succeeded, want it to stop on the unexpected call")
 	}
-	want := "module initialisation failed:\n" + `unexpected call: mockstartup:Directory directory->lookup("bob")`
+	want := "module initialisation failed:\n" + `unexpected call: mockstartupcall:Feed feed.poll; the listener is not started`
 	if !strings.HasPrefix(err.Error(), want) {
 		t.Errorf("got %q, want it to start with %q", err.Error(), want)
 	}

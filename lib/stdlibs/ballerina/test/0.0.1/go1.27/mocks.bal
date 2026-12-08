@@ -47,7 +47,12 @@ public type StubRule record {|
     (any|error)[] results?;
 |};
 
-# Answers calls to `target` from `rules`, tried in order, for the current test.
+# Answers calls to `target` from `rules`, tried in order, for as long as the place it is called in lasts, like
+# a variable: the test execution (the test function, `before`, `after`, `@test:BeforeEach`, `@test:AfterEach`),
+# all executions of a test (`beforeAll`, `afterAll`), a group's tests (`@test:BeforeGroups`) or the whole run
+# (`@test:BeforeSuite`). A call looks in the nearest scope first. A rule set for an execution or a test that
+# answers no call fails the test. Calling it during module initialisation (from a test-file variable
+# initialiser) stops the run: stubs are set in test functions and hooks.
 #
 # + target - The client or client class
 # + rules - The rules
@@ -106,8 +111,8 @@ public type HttpRule record {|
     HttpReply[] replies?;
 |};
 
-# Answers HTTP calls of `target` from `rules`, tried in order, for the current test. Query values
-# are matched, and read back by `callsTo`, as the text they are sent in.
+# Answers HTTP calls of `target` from `rules`, tried in order, for as long as the place it is called in lasts,
+# as `test:stub` does. Query values are matched, and read back by `callsTo`, as the text they are sent in.
 #
 # + target - An `http:Client` the package creates, or the class
 # + rules - The rules
@@ -138,7 +143,9 @@ public type ClientCall record {|
     anydata[] args?;
 |};
 
-# The calls `target` received during the current test, oldest first.
+# The calls `target` received during the current test execution (the test function, `before`, `after`,
+# `@test:BeforeEach`, `@test:AfterEach`), oldest first, whether or not a stub answered them. Each data row
+# and run is an execution of its own.
 #
 # + target - The client or client class
 # + return - The calls

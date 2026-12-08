@@ -339,10 +339,10 @@ func TestMockEventCaller(t *testing.T) {
 	}
 
 	f.begin()
-	if _, failed := f.mockEvent(feed, "onToken", nil); failed != "stub `eventnative:Ack->token` to give it a result" {
+	if _, failed := f.mockEvent(feed, "onToken", nil); failed != "'eventnative:Ack->token' needs a result; give it one with test:stub" {
 		t.Fatalf("onToken failed with %q, want the needs-a-value failure", failed)
 	}
-	if failures := f.end(); !reflect.DeepEqual(failures, []string{"stub `eventnative:Ack->token` to give it a result"}) {
+	if failures := f.end(); !reflect.DeepEqual(failures, []string{"'eventnative:Ack->token' needs a result; give it one with test:stub"}) {
 		t.Fatalf("failures %v, want the needs-a-value failure", failures)
 	}
 

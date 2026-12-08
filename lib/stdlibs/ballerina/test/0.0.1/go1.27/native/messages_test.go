@@ -237,7 +237,7 @@ func TestMessageStubRecordsSends(t *testing.T) {
 		t.Fatalf("close %v, want nil", got)
 	}
 	err, ok := f.call("subscribe", c).(*values.Error)
-	const wantErr = `test:messageStub cannot answer mqtt:Client->subscribe("orders/#"); use test:stub for mqtt:Client->subscribe`
+	const wantErr = `test:messageStub cannot answer 'mqtt:Client->subscribe("orders/#")'; use test:stub for 'mqtt:Client->subscribe'`
 	if !ok || err.Message != wantErr {
 		t.Fatalf("subscribe gave %v, want %q", err, wantErr)
 	}
@@ -394,15 +394,15 @@ func TestMessageStubTwiceInScope(t *testing.T) {
 	f := newMessageStubFixture(t)
 	c := f.client(noBroker)
 	class := f.call("mqttClientClass")
-	const twice = "is already message-stubbed in this scope; use the store returned earlier"
+	const twice = " in this scope; use the store it returned"
 
 	suite := f.native("messageStub", class)
-	if got := f.messageStubError(class); got != "the class "+twice {
+	if got := f.messageStubError(class); got != "test:messageStub was already called for the class"+twice {
 		t.Fatalf("a second suite message stub of the class failed with %q, want %q", got, twice)
 	}
 	f.native("internalEnterGroup", "g")
 	group := f.native("messageStub", c)
-	if got := f.messageStubError(c); got != "'mqtt:Client' "+twice {
+	if got := f.messageStubError(c); got != "test:messageStub was already called for 'mqtt:Client'"+twice {
 		t.Fatalf("a second group message stub failed with %q, want %q", got, twice)
 	}
 	f.native("internalBeginTest", "g")
@@ -458,7 +458,7 @@ func TestMessageStubOnOtherClass(t *testing.T) {
 	svc := f.call("newSvc")
 	f.begin()
 	f.native("messageStub", f.call("svcClass"))
-	const want = "test:messageStub cannot answer calls of messagestubnative:Svc; it answers mqtt:Client calls only"
+	const want = "test:messageStub cannot answer calls of 'messagestubnative:Svc'; it answers mqtt:Client calls only"
 	if err, ok := f.call("ping", svc).(*values.Error); !ok || err.Message != want {
 		t.Fatalf("got %v, want %q", err, want)
 	}

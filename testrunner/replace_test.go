@@ -59,7 +59,7 @@ func TestRun_FunctionReplacementFailures(t *testing.T) {
 	_, report, _ := runMocked(t, "mockreplace")
 	byName := resultsByName(report.Results)
 	unused := wantStatus(t, byName, "unusedReplacement", testrunner.Fail)
-	if unused.Message != "unused replacement: test:replaceReturn(count)" {
+	if unused.Message != "test:replaceReturn(count) was never called" {
 		t.Errorf("unusedReplacement message = %q", unused.Message)
 	}
 	notFit := wantStatus(t, byName, "valueDoesNotFit", testrunner.Fail)
@@ -68,7 +68,7 @@ func TestRun_FunctionReplacementFailures(t *testing.T) {
 	}
 	for _, name := range []string{"valueNeverReturned", "beforeAllValueNeverReturned"} {
 		r := wantStatus(t, byName, name, testrunner.Fail)
-		if want := "test:replaceReturn value 2 of 'count' was never returned"; r.Message != want {
+		if want := "test:replaceReturn(count) value 2 was never returned"; r.Message != want {
 			t.Errorf("%s message = %q, want %q", name, r.Message, want)
 		}
 	}

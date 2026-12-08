@@ -20,7 +20,7 @@ Running Tests
 
 		[fail] unusedRule:
 
-		    unused stub rule: {post: "/rates", status: 201}
+		    unused test:httpStub rule: {post: "/rates", status: 201}
 			
 			
 

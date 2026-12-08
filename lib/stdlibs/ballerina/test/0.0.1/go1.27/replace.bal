@@ -28,7 +28,8 @@ public type FunctionCall record {|
 # stub: the test execution (the test function, `before`, `after`, `@test:BeforeEach`, `@test:AfterEach`), all
 # executions of a test (`beforeAll`, `afterAll`), a group's tests (`@test:BeforeGroups`) or the whole run
 # (`@test:BeforeSuite`). Calls from other modules of the package and through function values are replaced
-# too. A replacement set for an execution or a test that is never called fails the test.
+# too. A replacement set for an execution or a test that is never called fails the test. Calling it during module
+# initialisation (from a test-file variable initialiser) stops the run.
 #
 # The compiler rejects the call unless `original` names a function of this module and the type of
 # `replacement` is a subtype of the type of `original`. A replacement that calls `original` is rejected too.

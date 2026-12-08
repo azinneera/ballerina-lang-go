@@ -131,7 +131,7 @@ func (m *mocking) mockEvent(ctx *extern.Context, args []values.BalValue) (values
 		}
 	}
 	if takes := len(sig.Params) - len(callers); given.Len() != takes {
-		return nil, fmt.Errorf("test:mockEvent passes %d arguments to '%s', which takes %d", given.Len(), method, takes)
+		return nil, fmt.Errorf(apiName(fnMockEvent)+" passes %d arguments to '%s', which takes %d", given.Len(), method, takes)
 	}
 	callArgs := []values.BalValue{svc.service}
 	next := 0
@@ -139,7 +139,7 @@ func (m *mocking) mockEvent(ctx *extern.Context, args []values.BalValue) (values
 		if class, isCaller := callers[i]; isCaller {
 			caller, ok := ctx.NewObject(class, p.Type)
 			if !ok {
-				return nil, fmt.Errorf("class %s of parameter '%s' of '%s' is not registered", class, p.Name, method)
+				return nil, fmt.Errorf("class '%s' of parameter '%s' of '%s' is not registered", class, p.Name, method)
 			}
 			caller.SetStandIn(newStandIn(standInCaller, m, class, ""))
 			callArgs = append(callArgs, caller)
@@ -150,7 +150,7 @@ func (m *mocking) mockEvent(ctx *extern.Context, args []values.BalValue) (values
 		if !belongsTo(tc, arg, p.Type) {
 			converted, err := values.CloneWithType(tc, arg, p.Type)
 			if err != nil {
-				return nil, fmt.Errorf("test:mockEvent argument %d does not fit parameter '%s' of '%s': %s",
+				return nil, fmt.Errorf(apiName(fnMockEvent)+" argument %d does not fit parameter '%s' of '%s': %s",
 					next, p.Name, method, err.Message)
 			}
 			arg = converted
@@ -184,7 +184,7 @@ func (m *mocking) eventService(tc semtypes.Context, target values.BalValue, name
 	}
 	m.mu.Unlock()
 	if len(listeners) == 0 {
-		return nil, attachedService{}, errors.New("test:mockEvent target is not a listener the test plan names, created outside the test files")
+		return nil, attachedService{}, errors.New(apiName(fnMockEvent) + " target is not a listener the test plan names, created outside the test files")
 	}
 	var owners []*standIn
 	var services []attachedService
@@ -240,7 +240,7 @@ func (m *mocking) answerCaller(ctx *extern.Context, s *standIn, self *values.Obj
 	if semtypes.IsNever(returnType) || !semtypes.IsEmpty(tc, semtypes.Intersect(returnType, semtypes.Nil)) {
 		return nil, true
 	}
-	msg := "stub `" + callText(displayClass(s.classKey), call) + "` to give it a result"
+	msg := "'" + callText(displayClass(s.classKey), call) + "' needs a result; give it one with " + apiName(fnStub)
 	failed := values.NewErrorWithMessage(msg)
 	m.fail(msg, failed)
 	return failCall(tc, call.ExpectedType, failed)

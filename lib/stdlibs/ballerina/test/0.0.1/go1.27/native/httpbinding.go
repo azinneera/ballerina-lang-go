@@ -171,7 +171,7 @@ func (m *mocking) clientResult(ctx *extern.Context, resp stubResponse, target *v
 func buildResponse(ctx *extern.Context, types *httpTypes, resp stubResponse, ty semtypes.SemType, contentType string) (values.BalValue, error) {
 	obj, ok := ctx.NewObject(httpResponseClass, ty)
 	if !ok {
-		return nil, fmt.Errorf("class %s is not registered", httpResponseClass)
+		return nil, fmt.Errorf("class '%s' is not registered", httpResponseClass)
 	}
 	if _, err := invokeMethod(ctx, obj, initMethod); err != nil {
 		return nil, err

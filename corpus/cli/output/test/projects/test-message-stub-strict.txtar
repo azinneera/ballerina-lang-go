@@ -13,7 +13,7 @@ Running Tests
 
 		[fail] subscribeNeedsStub:
 
-		    test:messageStub cannot answer mqtt:Client alerts->subscribe("alerts/ack"); use test:stub for mqtt:Client->subscribe
+		    test:messageStub cannot answer 'mqtt:Client alerts->subscribe("alerts/ack")'; use test:stub for 'mqtt:Client->subscribe'
 			
 			
 

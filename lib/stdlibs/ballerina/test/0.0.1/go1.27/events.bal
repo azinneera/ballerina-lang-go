@@ -51,7 +51,8 @@ isolated function storedMessages(MessageStore store) returns anydata = external;
 # delivered. Supported senders: `mqtt:Client` (`publish` is recorded and returns a delivery token;
 # `close`, `disconnect` and `reconnect` return nil; `isConnected` returns true; any other call fails the
 # test). `test:stub` rules on the same target are tried first, so they answer the other calls or make a
-# send fail. `test:callsTo` still lists every call.
+# send fail. `test:callsTo` still lists every call. Calling it during module initialisation (from a test-file
+# variable initialiser) stops the run.
 #
 # + target - A sender the package creates (a module-level variable set by `new`), or a sender class
 # + return - The store the sends are recorded in
@@ -71,7 +72,7 @@ isolated function addMessageStub(ClientTarget target, MessageStore store) = exte
 # that type (`mqtt:Message message = {...};`), not a mapping constructor in `args`. A parameter
 # whose type is a client class, such as `mqtt:Caller`, is not passed in `args`: it gets a stand-in that
 # records its calls (`test:callsTo(mqtt:Caller)`) and returns nil, or fails the test with
-# "stub `mqtt:Caller->X` to give it a result" when the method's return type does not admit nil;
+# "'mqtt:Caller->X' needs a result; give it one with test:stub" when the method's return type does not admit nil;
 # `test:stub(mqtt:Caller, ...)` rules answer instead. `mockEvent` is for event listeners: the compiler
 # rejects listeners of services callers connect to, such as `http:Listener`.
 #

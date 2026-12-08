@@ -16,8 +16,8 @@
 
 import ballerina/test;
 
-// Initialised with the module, so the stub belongs to start-up and the call
-// to "bob" is an unexpected call made during start-up.
+// Initialised with the module, before any test or hook: the stub cannot be
+// set, and the run stops.
 final boolean bobKnown = askAtStartUp();
 
 function askAtStartUp() returns boolean {

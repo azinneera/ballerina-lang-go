@@ -35,9 +35,9 @@ import (
 type level int
 
 const (
-	// levelInit is module initialisation; its stubs (set by module-level
-	// test variables) last the whole run.
-	levelInit level = iota
+	// levelStartUp is module initialisation. No stub can be set in it;
+	// clients created in it count for test:created in every test.
+	levelStartUp level = iota
 	// levelSuite is the time outside groups and tests; its stubs (set in
 	// @test:BeforeSuite) last the whole run.
 	levelSuite
@@ -94,6 +94,14 @@ const (
 	// (test:httpStub).
 	stubHTTP
 )
+
+// api is the name of the function that sets stubs of kind k.
+func (k stubKind) api() string {
+	if k == stubHTTP {
+		return apiName(fnHTTPStub)
+	}
+	return apiName(fnStub)
+}
 
 // stubRule is one rule of a stub and the number of calls it answered.
 type stubRule struct {
@@ -170,7 +178,6 @@ type mocking struct {
 	// activeGroups are the groups whose stubs answer: the running test's
 	// groups, or the group whose hooks run.
 	activeGroups []string
-	initStubs    []*stub
 	suiteStubs   []*stub
 	groupStubs   map[string][]*stub
 	testStubs    []*stub
@@ -190,7 +197,7 @@ type mocking struct {
 func registerMocking(rt *runtime.Runtime, matchers *matcherTable) {
 	m := &mocking{
 		matchers:   matchers,
-		level:      levelInit,
+		level:      levelStartUp,
 		groupStubs: make(map[string][]*stub),
 		checked:    make(map[uint64]*replacement),
 	}
@@ -279,7 +286,7 @@ func (m *mocking) handle(ctx *extern.Context, s *standIn, self *values.Object, c
 	kind := s.stubKind()
 	view, err := newCallShape(ctx, kind, s, self, call)
 	if err != nil {
-		failed := values.NewErrorWithMessage(fmt.Sprintf("cannot match call %s: %s", callText(s.name, call), err))
+		failed := values.NewErrorWithMessage(fmt.Sprintf("cannot match call '%s': %s", callText(s.name, call), err))
 		m.fail(failed.Message, failed)
 		return failCall(tc, call.ExpectedType, failed)
 	}
@@ -329,8 +336,8 @@ func (m *mocking) handle(ctx *extern.Context, s *standIn, self *values.Object, c
 			return result, handled
 		}
 		if len(rules) == 0 {
-			msg := "test:messageStub cannot answer " + view.describe(r) +
-				"; use test:stub for " + displayClass(s.classKey) + "->" + call.Name
+			msg := apiName(fnMessageStub) + " cannot answer '" + view.describe(r) + "'; use " + apiName(fnStub) +
+				" for '" + displayClass(s.classKey) + "->" + call.Name + "'"
 			failed := values.NewErrorWithMessage(msg)
 			m.fail(msg, failed)
 			return failCall(tc, call.ExpectedType, failed)
@@ -357,7 +364,7 @@ func (m *mocking) answer(ctx *extern.Context, view callShape, call *extern.Call,
 	m.mu.Lock()
 	result := rule.next()
 	m.mu.Unlock()
-	return m.give(ctx, view, call, result, "stub result")
+	return m.give(ctx, view, call, result, apiName(fnStub)+" result")
 }
 
 // give returns result, which a stub named by what gives, converted to the
@@ -375,7 +382,7 @@ func (m *mocking) give(ctx *extern.Context, view callShape, call *extern.Call, r
 	if err == nil {
 		return converted, true
 	}
-	msg := fmt.Sprintf("%s for %s does not fit '%s': %s",
+	msg := fmt.Sprintf("%s for '%s' does not fit '%s': %s",
 		what, view.describe(newRenderer(ctx)), semtypes.ToString(tc, expected), err.Message)
 	failed := values.NewErrorWithMessage(msg)
 	m.fail(msg, failed)
@@ -396,8 +403,8 @@ func admitsError(tc semtypes.Context, ty semtypes.SemType) bool {
 }
 
 // rulesFor returns the rules of the stubs that cover obj, nearest scope
-// first: the execution's, the test's, the active groups', the suite's, then
-// the init stubs; store is the nearest message stub's store, if any;
+// first: the execution's, the test's, the active groups', then the suite's;
+// store is the nearest message stub's store, if any;
 // stubbed is false when no stub covers obj.
 func (m *mocking) rulesFor(tc semtypes.Context, obj *values.Object) (rules []*stubRule, store *messageStore, stubbed bool) {
 	m.mu.Lock()
@@ -417,14 +424,14 @@ func (m *mocking) rulesFor(tc semtypes.Context, obj *values.Object) (rules []*st
 }
 
 // layers returns the stubs of the scopes that answer now, nearest first: the
-// execution's, the test's, the active groups', the suite's, then the init
-// stubs. m.mu must be held.
+// execution's, the test's, the active groups', then the suite's. m.mu must be
+// held.
 func (m *mocking) layers() [][]*stub {
 	layers := [][]*stub{m.execStubs, m.testStubs}
 	for _, g := range m.activeGroups {
 		layers = append(layers, m.groupStubs[g])
 	}
-	return append(layers, m.suiteStubs, m.initStubs)
+	return append(layers, m.suiteStubs)
 }
 
 func (m *mocking) record(obj *values.Object, call *values.Map) {
@@ -448,7 +455,7 @@ func (m *mocking) stub(ctx *extern.Context, args []values.BalValue) (values.BalV
 	if err != nil {
 		return nil, err
 	}
-	return nil, m.addStub(ctx.TypeCtx(), ruleStub(target, stubGeneric, args[1:]))
+	return nil, m.addStub(ctx.TypeCtx(), apiName(fnStub), ruleStub(target, stubGeneric, args[1:]))
 }
 
 // httpStub implements test:httpStub(target, rules...). The compiler plugin
@@ -458,16 +465,16 @@ func (m *mocking) httpStub(ctx *extern.Context, args []values.BalValue) (values.
 	if err != nil {
 		return nil, err
 	}
-	return nil, m.addStub(ctx.TypeCtx(), ruleStub(target, stubHTTP, args[1:]))
+	return nil, m.addStub(ctx.TypeCtx(), apiName(fnHTTPStub), ruleStub(target, stubHTTP, args[1:]))
 }
 
 // kindMismatch is the failure of a stub of the other kind than calls of the
 // class classKey need.
 func kindMismatch(need stubKind, classKey string) string {
 	if need == stubHTTP {
-		return "test:stub cannot answer calls of " + displayClass(classKey) + "; use test:httpStub"
+		return apiName(fnStub) + " cannot answer calls of '" + displayClass(classKey) + "'; use " + apiName(fnHTTPStub)
 	}
-	return "test:httpStub cannot answer calls of " + displayClass(classKey) + "; it answers http:Client calls only"
+	return apiName(fnHTTPStub) + " cannot answer calls of '" + displayClass(classKey) + "'; it answers http:Client calls only"
 }
 
 // ruleStub returns a stub of target with rules of kind.
@@ -479,21 +486,24 @@ func ruleStub(target stubTarget, kind stubKind, rules []values.BalValue) *stub {
 	return s
 }
 
-// addStub adds s to the scope being run. A message stub fails when a
-// message stub of the same target is already in that scope: the code has the
-// store that one returned.
-func (m *mocking) addStub(tc semtypes.Context, s *stub) error {
+// addStub adds s, set by the API function api, to the scope being run. It
+// fails during module initialisation, which has no scope for stubs: a
+// test-file variable initialiser that sets one runs before any test or hook.
+// A message stub fails when a message stub of the same target is already in
+// that scope: the code has the store that one returned.
+func (m *mocking) addStub(tc semtypes.Context, api string, s *stub) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.level == levelStartUp {
+		return fmt.Errorf("%s cannot be called during module initialisation; stubs are set in test functions and hooks", api)
+	}
 	if s.store != nil && slices.ContainsFunc(m.scopeStubs(), func(other *stub) bool {
 		return other.store != nil && other.target.same(tc, s.target)
 	}) {
-		return fmt.Errorf("%s is already message-stubbed in this scope; use the store returned earlier",
-			s.target.describe())
+		return fmt.Errorf("%s was already called for %s in this scope; use the store it returned",
+			api, s.target.describe())
 	}
 	switch m.level {
-	case levelInit:
-		m.initStubs = append(m.initStubs, s)
 	case levelSuite:
 		m.suiteStubs = append(m.suiteStubs, s)
 	case levelGroup:
@@ -509,8 +519,6 @@ func (m *mocking) addStub(tc semtypes.Context, s *stub) error {
 // scopeStubs returns the stubs of the scope being run. m.mu must be held.
 func (m *mocking) scopeStubs() []*stub {
 	switch m.level {
-	case levelInit:
-		return m.initStubs
 	case levelSuite:
 		return m.suiteStubs
 	case levelGroup:
@@ -522,7 +530,7 @@ func (m *mocking) scopeStubs() []*stub {
 	}
 }
 
-// Names of the functions whose targets are checked, for error messages.
+// Names of the ballerina/test functions, for failure messages.
 const (
 	fnStub        = "stub"
 	fnHTTPStub    = "httpStub"
@@ -542,10 +550,16 @@ func stubbedTarget(v values.BalValue, fn string) (stubTarget, error) {
 		if s, ok := t.StandIn().(*standIn); ok && s.kind == standInClient {
 			return stubTarget{obj: t}, nil
 		}
-		return stubTarget{}, fmt.Errorf("test:%s target is not a stand-in", fn)
+		return stubTarget{}, fmt.Errorf("%s target is not a stand-in", apiName(fn))
 	default:
-		return stubTarget{}, fmt.Errorf("test:%s target is not a client or a client class", fn)
+		return stubTarget{}, fmt.Errorf("%s target is not a client or a client class", apiName(fn))
 	}
+}
+
+// apiName is how failure messages name the ballerina/test function fn, e.g.
+// "test:stub".
+func apiName(fn string) string {
+	return moduleName + ":" + fn
 }
 
 // recordedCalls returns the calls the target received in the current test,
@@ -623,7 +637,7 @@ func (m *mocking) enterPhase(_ *extern.Context, args []values.BalValue) (values.
 	var l level
 	switch name := args[0].(string); name {
 	case testplan.MockPhaseStartUp:
-		l = levelInit
+		l = levelStartUp
 	case testplan.MockPhaseSuite:
 		l = levelSuite
 	default:
@@ -742,7 +756,7 @@ func unusedRules(r *renderer, stubs []*stub) []values.BalValue {
 		}
 		for _, rule := range s.rules {
 			if rule.calls == 0 && !rule.reported {
-				unused = append(unused, "unused stub rule: "+r.literal(rule.spec))
+				unused = append(unused, "unused "+rule.kind.api()+" rule: "+r.literal(rule.spec))
 			}
 		}
 	}

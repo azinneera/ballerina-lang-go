@@ -9,7 +9,7 @@ Running Tests
 
 		[fail] readsContactOfActiveUser:
 
-		    unused stub rule: {call: "compare", args: ["uid=ann,ou=people", "status", "active"], result: true}
+		    unused test:stub rule: {call: "compare", args: ["uid=ann,ou=people", "status", "active"], result: true}
 			
 			
 
